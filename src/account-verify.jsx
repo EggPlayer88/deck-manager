@@ -15,7 +15,11 @@ import { useBackClose } from "./back-close.js";
 
 export var VERIFY_TEAMS = ["LG", "KT", "SSG", "NC", "두산", "기아", "롯데", "삼성", "한화", "키움"];
 var REJECT_PRESETS = ["자기 소개 오른쪽 연필(✏️)이 안 보여요", "챌린지 모드 · 랭킹 챌린지 · 이전 시즌이 안 보여요", "적은 닉네임이 캡처와 달라요", "편집한 캡처로 보여요"];
-var FAIL_PRESETS = ["지난 시즌 구단 100위 안에서 찾지 못했어요", "게임 화면을 읽지 못했어요 — 다시 요청해 주세요", "닉네임이 바뀌어 찾지 못했어요 — 다시 인증해 주세요"];
+var FAIL_PRESETS = ["지난 시즌 구단 100위 밖이라 수집 범위 밖이에요", "게임 화면을 읽지 못했어요 — 다시 요청해 주세요", "닉네임이 바뀌어 찾지 못했어요 — 다시 인증해 주세요"];
+/* 순위 때문에 못 가져온 최신화(지난 시즌 구단 100위 밖 · 전체 3,500위 밖)는 '실패'가 아니라 '수집 범위 밖'으로 보여 준다 (2026-11-29 사용자 —
+   '실패'라고 하면 다른 까닭으로 수집이 잘못된 것처럼 보임). 서버 상태는 같은 failed — 운영자가 쓰는 사유 글로 가른다 */
+var OUT_RE = /구단\s*100위|3,?500위|수집 범위 밖/;
+export function outOfRange(r) { return !!r && r.status === "failed" && OUT_RE.test(r.reason || ""); }
 
 var INP = { width: "100%", padding: "9px 11px", borderRadius: 9, border: "1px solid var(--bd)", background: "var(--inner)", color: "var(--t1)", fontSize: 13, fontFamily: "inherit", boxSizing: "border-box" };
 var BTN = { padding: "9px 14px", fontSize: 13, fontWeight: 800, borderRadius: 9, border: "none", cursor: "pointer", fontFamily: "inherit", minHeight: 38 };
@@ -227,7 +231,8 @@ function RefreshBox(p) {
     body = (<Note>{"이번 달 최신화는 했어요 — 다음은 "}<b>{kst(me.nextAt)}</b>{"부터 할 수 있어요 (한 달에 한 번)"}</Note>);
   } else {
     body = (<div style={{ display: "grid", gap: 8 }}>
-      {last && last.status === "failed" && (<Note kind="warn">{"지난 요청은 처리하지 못했어요 — " + (last.reason || "까닭 미상") + ". 횟수는 그대로라 다시 요청할 수 있어요."}</Note>)}
+      {outOfRange(last) && (<Note>{"🔎 지난 요청은 수집 범위 밖이었어요 — " + last.reason}</Note>)}
+      {last && last.status === "failed" && !outOfRange(last) && (<Note kind="warn">{"지난 요청은 처리하지 못했어요 — " + String(last.reason || "까닭 미상").replace(/[.\s]+$/, "") + ". 횟수는 그대로라 다시 요청할 수 있어요."}</Note>)}
       <div role="radiogroup" aria-label="받을 곳" style={{ display: "grid", gap: 6 }}>
         {cur && (<label style={radioRow(tgt === "deck")}><input type="radio" checked={tgt === "deck"} onChange={function () { setTarget("deck"); }} style={{ width: 16, height: 16 }} />
           <span>{"지금 덱 "}<b>{deckName(decks, cur)}</b>{"에 덮어쓰기"}</span></label>)}
@@ -244,7 +249,7 @@ function RefreshBox(p) {
     {err && (<Note kind="err" style={{ marginTop: 8 }}>{err}</Note>)}
     <div style={{ fontSize: 11.5, color: "var(--td)", lineHeight: 1.65, marginTop: 10 }}>
       {"· 한 달에 한 번 (매달 1일에 다시) · 운영자가 하루 1 ~ 2번 게임에서 직접 읽어요"}<br />
-      {"· 지난 시즌 랭킹 챌린지 "}<b>{"구단 100위 안"}</b>{"이어야 찾을 수 있어요 — 못 찾으면 횟수는 안 깎여요"}<br />
+      {"· 지난 시즌 랭킹 챌린지 "}<b>{"구단 100위 안"}</b>{"이어야 가져올 수 있어요 — 그 밖이면 '수집 범위 밖'으로 알려 드리고 횟수는 안 깎여요"}<br />
       {"· 전술(적극 · 분업)과 같은 타순 묶음 안 순서는 게임 화면에 없어 지금 설정을 그대로 써요"}
     </div>
   </Sec>);
@@ -457,7 +462,7 @@ function AdminReview(p) {
   </div>);
 }
 
-/* ── 관리자: 최신화 대기열 (수집 · 도착은 운영자 도구가 보낸다 — 여기서는 보고 실패 처리만) ── */
+/* ── 관리자: 최신화 대기열 (수집 · 도착은 운영자 도구가 보낸다 — 여기서는 보고 닫기만: 수집 범위 밖 · 실패) ── */
 var ST = { requested: ["기다림", "var(--vf-warn)"], working: ["수집 중", "var(--vf-info)"], arrived: ["도착", "var(--vf-gold)"], applied: ["반영함", "var(--vf-ok)"], discarded: ["버림", "var(--td)"], failed: ["실패", "var(--vf-red)"], cancelled: ["거둠", "var(--td)"] };
 function AdminQueue(p) {
   var api = p.api;
@@ -466,23 +471,23 @@ function AdminQueue(p) {
   var load = function () { setErr(""); api.adminQueue().then(setQ, function (x) { setErr(x.message); setQ({ open: [], done: [] }); }); };
   useEffect(load, []);
   var failIt = async function (r) {
-    var reason = window.prompt("실패 사유 (유저에게 보여요 · 횟수는 안 깎여요)\n\n" + FAIL_PRESETS.map(function (t, i) { return (i + 1) + ". " + t; }).join("\n"), "1");
+    var reason = window.prompt("닫는 사유 (유저에게 보여요 · 횟수는 안 깎여요 — 사유에 '구단 100위'가 있으면 유저에게 '수집 범위 밖', 없으면 '처리하지 못했어요'로 보여요)\n\n" + FAIL_PRESETS.map(function (t, i) { return (i + 1) + ". " + t; }).join("\n"), "1");
     if (reason === null) return;
     var n = parseInt(reason, 10); if (n >= 1 && n <= FAIL_PRESETS.length && String(n) === reason.trim()) reason = FAIL_PRESETS[n - 1];
     try { await api.failRefresh(r.id, reason); load(); p.onChanged(); } catch (x) { setErr(x.message || String(x)); }
   };
   var line = function (r, act) {
-    var s = ST[r.status] || [r.status, "var(--td)"];
+    var s = outOfRange(r) ? ["범위 밖", "var(--td)"] : (ST[r.status] || [r.status, "var(--td)"]);
     return (<div key={r.id} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, padding: "7px 9px", borderRadius: 8, background: "var(--inner)", flexWrap: "wrap" }}>
       <span style={{ fontSize: 11, fontWeight: 800, color: s[1], minWidth: 44 }}>{s[0]}</span>
       <span style={{ fontWeight: 700 }}>{r.nickname}</span>
       <span style={{ color: "var(--td)" }}>{r.team + " · " + kst(r.requested_at, true) + (r.target === "deck" ? " · 덮어쓰기" : " · 새 덱") + (r.memo ? " · " + r.memo : "") + (r.reason ? " · " + r.reason : "")}</span>
-      {act && (<button type="button" onClick={function () { failIt(r); }} style={Object.assign({}, LINK, { marginLeft: "auto", color: "var(--vf-red)" })}>{"실패 처리"}</button>)}
+      {act && (<button type="button" onClick={function () { failIt(r); }} style={Object.assign({}, LINK, { marginLeft: "auto", color: "var(--vf-red)" })}>{"닫기"}</button>)}
     </div>);
   };
   return (<div>
     {err && (<Note kind="err" style={{ marginBottom: 10 }}>{err}</Note>)}
-    <Note style={{ marginBottom: 10 }}>{"수집 · 도착은 운영자 도구가 보내요. 여기서는 기다리는 요청을 보고, 찾지 못한 요청을 실패로 돌릴 수 있어요 (횟수 안 깎임)."}</Note>
+    <Note style={{ marginBottom: 10 }}>{"수집 · 도착은 운영자 도구가 보내요. 여기서는 기다리는 요청을 보고 닫을 수 있어요 — 순위 때문이면 '수집 범위 밖', 그 밖의 까닭이면 실패 (둘 다 횟수 안 깎임)."}</Note>
     {!q && (<Note>{"불러오는 중…"}</Note>)}
     {q && (<React.Fragment>
       <div style={{ fontSize: 12.5, fontWeight: 800, margin: "4px 0 6px" }}>{"기다림 · 수집 중 " + q.open.length}</div>
