@@ -344,7 +344,7 @@ eq('소방수는 메이저', DEFAULT_MAJOR['마무리']['소방수'] ? 1 : 0, 1)
 eq('타자엔 없음', DEFAULT_SKILLS['타자']['소방수'] === undefined ? 1 : 0, 1);
 eq('선발엔 없음', DEFAULT_SKILLS['선발']['소방수'] === undefined ? 1 : 0, 1);
 eq('중계엔 없음', DEFAULT_SKILLS['중계']['소방수'] === undefined ? 1 : 0, 1);
-eq('마무리 스킬 수', Object.keys(DEFAULT_SKILLS['마무리']).length, 71);
+eq('마무리 스킬 수', Object.keys(DEFAULT_SKILLS['마무리']).length, 73);   /* 73 = 철완(150159) · 철완(160166) 추가 (2026-11-30) */
 /* 총점은 파1.0 정0.85 변1.05 구1.35 로 맞아떨어진다 (Lv10: 파7.7 정7.7 변16 구16) */
 eq('소방수 Lv10 검산',
    Math.round((7.7 * 1.0 + 7.7 * 0.85 + 16 * 1.05 + 16 * 1.35) * 100) / 100, 52.65, 0.01);
@@ -630,7 +630,7 @@ eq('타자 괄호는 역할 취급 안 함', skillAllowedAt('컨택트히터(타
 
 console.log('\n[메이저 분류] 확정본');
 eq('타자 메이저 76개', Object.keys(DEFAULT_MAJOR['타자']).length, 76);
-eq('선발 메이저 60개', Object.keys(DEFAULT_MAJOR['선발']).length, 60);
+eq('선발 메이저 62개', Object.keys(DEFAULT_MAJOR['선발']).length, 62);   /* 62 = 철완(150159) · 철완(160166) 추가 (2026-11-30) */
 /* 검토에서 잡힌 두 건 — 킬러 계열은 전부 일반, 흐름끊기는 역할 전부 메이저 */
 eq('우완킬러 일반', DEFAULT_MAJOR['타자']['우완킬러'] ? 1 : 0, 0);
 eq('좌완킬러도 일반', DEFAULT_MAJOR['타자']['좌완킬러'] ? 1 : 0, 0);
@@ -4493,6 +4493,21 @@ __setScoreVer('v11');
   eq('선구형은 1번 몫 > 4번 몫', batShareOf(eyeGuy, 0) > batShareOf(eyeGuy, 3) ? 1 : 0, 1);
   eq('파워형은 4번 몫 > 1번 몫', batShareOf(powGuy, 3) > batShareOf(powGuy, 0) ? 1 : 0, 1);
 }
+console.log('\n[철완 지구력 150 ~ 166] 2026-11-29 고객센터 240100de · 11-30 검토 — 지구력의 6%(Lv5 는 5%) 소수점 버림 + 1 만큼 변화 · 구위 · 제구');
+['v11', 'v10'].forEach(function (ver) {
+  __setScoreVer(ver);
+  ['선발', '중계', '마무리'].forEach(function (pt) {
+    eq(ver + ' ' + pt + ' 철완(150159) Lv5 = 19.2 (7.5 → 7 + 1)', getSkillScore('철완(150159)', 5, pt), 19.2);
+    eq(ver + ' ' + pt + ' 철완(160166) Lv5 = 21.6 (8.0 → 8 + 1)', getSkillScore('철완(160166)', 5, pt), 21.6);
+    eq(ver + ' ' + pt + ' 철완(150159) Lv6 = 24', getSkillScore('철완(150159)', 6, pt), 24);
+    eq(ver + ' ' + pt + ' 철완(160166) Lv10 = 24', getSkillScore('철완(160166)', 10, pt), 24);
+    eq(ver + ' ' + pt + ' 140 ~ 149 는 그대로 19.2 · 21.6', getSkillScore('철완(140149)', 5, pt) * 100 + getSkillScore('철완(140149)', 6, pt), 1941.6);
+  });
+});
+__setScoreVer('v11');
+eq('뽑기 확률 표는 여전히 철완(134139) 하나만', ['철완(150159)', '철완(160166)'].some(function (n) { return variantAllowed(n, { cat: '선발', hand: '우', cardType: '골든글러브' }); }) ? 1 : 0, 0);
+eq('철완 150 ~ 159 · 160 ~ 166 은 메이저', (DEFAULT_SKILLS._major['선발']['철완(150159)'] && DEFAULT_SKILLS._major['선발']['철완(160166)']) ? 1 : 0, 1);
+
 __setScoreVer('v10');
 
 console.log(`\n결과: ${pass} 통과 / ${fail} 실패\n`);
