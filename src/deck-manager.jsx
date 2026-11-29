@@ -16,6 +16,8 @@ import { skpAccess } from "./skill-preview-api.js";
 var SkillPreviewPage = React.lazy(function () { return import("./skill-preview.jsx"); });
 /* 📋 스킬점수표(모두) — 데이터센터에서 탭을 열 때만 받는다 (2026-11-27) */
 var SkillTablePage = React.lazy(function () { return import("./skill-table.jsx"); });
+/* 🧑‍🔬 선수 연구소(덱 연구소 하위 탭) — 탭을 열 때만 받는다 (2026-11-30) */
+var PlayerLabPage = React.lazy(function () { return import("./player-lab.jsx"); });
 import { SKILL_SPLIT } from "./skill-split-data.js";
 /* 게임 계정 인증 · 덱 최신화 — 화면은 account-verify.jsx, 서버 일은 verify-api.js, 도착한 덱 얹기 계산은 verify-apply.js (2026-11) */
 import VerifyModal, { VerifyMenuButton } from "./account-verify.jsx";
@@ -10300,6 +10302,35 @@ function labGgLimit(rows, slot, curId) {
     return !!(curId && c.id === curId);   /* N 장 밖이어도 지금 카드는 남긴다 */
   });
 }
+/* ── 덱 연구소 하위 탭 — 🏟 덱 연구소 · 🧑‍🔬 선수 연구소 (2026-11-30 사용자: "덱 연구소의 하위메뉴로 선수 연구소") ──
+   덱 연구소 화면은 그대로 두고 위에 탭만 얹는다. 클럽 · in100 에서 넘어온 덱은 덱 연구소 탭으로 연다 */
+function LabHub(p) {
+  var mob = p.mobile;
+  var _s = useState(function () { try { return localStorage.getItem("lab-sub") === "player" ? "player" : "deck"; } catch (e) { return "deck"; } });
+  var sub = _s[0]; var setSubRaw = _s[1];
+  var setSub = function (v) { setSubRaw(v); try { localStorage.setItem("lab-sub", v); } catch (e) {} };
+  var _pl = useState(null); var place = _pl[0]; var setPlace = _pl[1];
+  React.useEffect(function () { if (p.incoming) setSub("deck"); }, [p.incoming && p.incoming.key]);
+  var tools = React.useMemo(function () {
+    return { dex: dexAll, dexVer: function () { return SEED_PLAYERS.length + ":" + (SEED_PLAYERS[0] && SEED_PLAYERS[0].id); }, score: plabScore, ctx: plabCtx, usable: plabUsable,
+      photo: getPhotoUrl, ctColor: CARD_COLORS, teams: KBO_TEAMS, teamKey: teamKey, canon: canonCardId, usage: LAB_USAGE, usageAt: LAB_USAGE_AT, potRule: plabPotRule };
+  }, []);
+  var tabs = (<div style={{ display: "flex", gap: 6, padding: mob ? "10px 10px 0" : "14px 16px 0", maxWidth: mob ? 1180 : 1360, margin: "0 auto", boxSizing: "border-box" }}>
+    {[["deck", "🏟 덱 연구소", "도감 카드로 덱을 짜 보는 실험실"], ["player", "🧑‍🔬 선수 연구소", "상황별 카드 순위 — 키운 정도 · 팀 · 연도덱을 바꿔 가며 포지션마다 줄 세우기"]].map(function (t) {
+      var a = sub === t[0];
+      return (<button key={t[0]} type="button" aria-pressed={a} title={t[2]} onClick={function () { setSub(t[0]); }} style={{ padding: mob ? "7px 12px" : "8px 16px", fontSize: 13, fontWeight: a ? 800 : 500,
+        background: a ? "var(--ta)" : "var(--inner)", border: "1px solid " + (a ? "var(--acc)" : "var(--bd)"), borderRadius: 8, color: a ? "var(--acc)" : "var(--t2)", cursor: "pointer" }}>{t[1]}</button>);
+    })}
+  </div>);
+  return (<React.Fragment>
+    {tabs}
+    {sub === "deck" ? <LabPage {...p} place={place} onPlaceDone={function () { setPlace(null); }} />
+      : (<React.Suspense fallback={<div style={{ padding: 40, textAlign: "center", color: "var(--td)", fontSize: 13 }}>{"선수 연구소를 여는 중…"}</div>}>
+          <PlayerLabPage mobile={mob} tools={tools} teamName={p.teamName} players={p.players} onPlace={function (row) { setPlace({ key: Date.now(), id: row.id }); setSub("deck"); }} />
+        </React.Suspense>)}
+  </React.Fragment>);
+}
+
 function LabPage(p) {
   var mob = p.mobile;
   var _sharing = useState(false); var sharing = _sharing[0]; var setSharing = _sharing[1];
@@ -10537,6 +10568,21 @@ function LabPage(p) {
       + (bcut ? " — 후보 " + bcut + "명은 연구소(후보 6칸)에 자리가 없어 빠졌습니다" : ""));
     if (inc.mode !== "suggest") (p.onIncomingDone || function () {})();
   }, [inc && inc.key]);
+  /* 🧑‍🔬 선수 연구소의 '덱 연구소에 넣기' — 그 카드를 자리에 넣는다(타자 = 카드 포지션 · 선발/중계 = 빈 칸 먼저 · 마무리 = CP). 차 있으면 묻는다 */
+  var plc = p.place;
+  React.useEffect(function () {
+    if (!plc) return;
+    var id = canonCardId(plc.id), row = byId[id];
+    if (row) {
+      var sl = plabLabSlot(row, slots), cur = slots[sl] && byId[slots[sl]];
+      if (!cur || cur.id === id || window.confirm(sl + " 자리의 " + cur.name + " 대신 " + row.name + "을 넣을까요?")) {
+        touch(function () { var n = Object.assign({}, slots); n[sl] = id; setSlots(n); });
+        setPickSlot(null);
+        setMsg("선수 연구소에서 " + row.name + "(" + row.cardType + ")을 " + sl + " 자리에 넣었습니다");
+      }
+    }
+    (p.onPlaceDone || function () {})();
+  }, [plc && plc.key]);
   var clubDeckNow = function (cb) {
     if (filled < 1) { setMsg("카드를 먼저 넣어 주세요."); return; }
     setClubBusy(true); setMsg("");
@@ -14178,6 +14224,76 @@ function labStdGet(ctx, row, slot) {
      안 그러면 .x5 경계에서 바로 센 값과 0.1 씩 갈린다 */
   return Math.round(Math.round((b + off) * 100) / 100 * 10) / 10;
 }
+/* ── 🧑‍🔬 선수 연구소 — 카드 한 장의 상황별 점수 (2026-11-30 사용자) ───────────────
+   사용자: "키운 정도 4단계(보통 = 상위 30%) · 투몰 · 타몰은 빼고 점수는 라인업에 나오는 점수 기준 — in100 덱들이 선호하고 TOTAL 이
+   더 높아지는 셋포를 찍었다는 전제 · 발사각도 넣고 · 같은 선수 여러 카드 다 · 일반 = 상위 10%".
+   덱 연구소 표준 점수와 같은 길(강화 · 각성 · 잠재력 최고 · 세트덱 200 · 구간 = LAB_STD_SD(in100 다수결) · 타순 효과 · 타순 구간 뺌)
+   에 발사각 보너스만 넣는다. 키운 정도 0.1% = 고점판독기(labStdPl), 나머지 = 덱 연구소 티어와 같은 분포의 그 분위(labPl).
+   팀 '' = 팀 무관 — 카드마다 자기 구단 덱에 넣었을 때(타팀 −3 없음, 팀을 비우면 isOtherTeam 이 모두 타팀으로 보므로 카드 구단을 쓴다).
+   팀을 주면 그 덱 기준(타팀 시그 · 임팩 = FA, 국대 = WC, 골글은 늘 선택 팀). 연도 = 그 해 연도 구간(임팩트는 어느 연도든) */
+var PLAB_TOPS = [0.1, 1, 10, 30];
+/* 잠재력 1칸(풀스윙 · 장타억제) SR+ 를 쳐 주는 키운 정도 [타자, 투수] — 이보다 아래 분위면 SR (2026-11-30 사용자: "골글은 0.1% 에서만 SR+,
+   시그는 1% 까지 SR+ — 난이도를 생각했을 때" · 국대는 "권하는 대로" = 타자는 시그처럼 1% 까지, 투수는 골글처럼 0.1% 만).
+   in100(시즌 239 ~ 242) 라인업 SR+ 비율도 같은 쪽: 골글 타자 23% · 선발 28%, 시그 타자 74% · 선발 98% · 불펜 67%,
+   국대 타자 62% · 불펜 0.5%. 여기 없는 종류는 그대로(임팩트 SR+ 85 ~ 100%).
+   SR+ 아래 등급은 서로 0.5점씩만 달라(S 5 ~ SR 7) SR 하나로 센다. 덱 연구소 · 고점판독기는 그대로(이 탭만) */
+var PLAB_SRP_TOP = { "골든글러브": [0.1, 0.1], "시그니처": [1, 1], "국가대표": [1, 0.1] };
+/* POTM 아닌 올스타 · 라이브의 잠재력 1칸 상한 (11-30 사용자 "권하는 대로" · "라이브도 최저로") — in100 라인업(시즌 239 ~ 242)에서
+   POTM 아닌 올스타 129장은 A 가 가장 많고 A 를 넘는 카드 0장, 라이브 53장은 모두 E(사이트는 최저 C 로 센다).
+   POTM 카드는 applyPotmPot 이 정한 고정 등급 그대로 */
+var PLAB_POT_CAP = { "올스타": "A", "라이브": "C" };
+/* 이 탭의 잠재력 1칸 규칙 — { cap: 상한 등급 } 또는 { srp: SR+ 를 치는 마지막 분위 }, 없으면 {}(늘 SR+). 상세 안내도 이것으로 */
+function plabPotRule(row) {
+  if (!row) return {};
+  if (PLAB_POT_CAP[row.cardType]) return { cap: PLAB_POT_CAP[row.cardType] };
+  var t = PLAB_SRP_TOP[row.cardType];
+  return t ? { srp: t[row.role === "타자" ? 0 : 1] } : {};
+}
+function plabSlotOf(row) {
+  return row.role === "타자" ? (BAT_SLOTS.indexOf(row.subPosition) >= 0 ? row.subPosition : "DH") : row.position === "선발" ? "SP1" : row.position === "마무리" ? "CP" : "RP1";
+}
+/* 한 상황의 계산 묶음 — 팀마다 세트덱 상태 하나 · 고점 덧칠은 묶음 안에서 같이 쓴다(labStdPl 의 ov) */
+function plabCtx(team, year, isBat) {
+  var y = year ? String(year) : "";
+  return { fixed: teamKey(team || ""), choice: y ? labStdSdYear(isBat ? y : "", isBat ? "" : y) : LAB_STD_SD, sds: {}, ov: {} };
+}
+/* 팀 덱에 넣을 수 있는 카드인가 — 자팀 · 골글 · 올스타 · FA(임팩 · 시그) · WC(국대)는 되고 타팀 라이브는 안 된다(labLimits 와 같은 규칙) */
+function plabUsable(row, team) {
+  if (!team || !isOtherTeam(row, team) || row.cardType === "골든글러브" || row.cardType === "올스타") return true;
+  return !!(FA_CARDS[row.cardType] || WILDCARD_CARDS[row.cardType]);
+}
+/* 점수 = { total(라인업 선수 점수 눈금) · stat(능력치 · 세트덱 · 팀 버프 몫) · skill · pot(잠재력 · 각성) · la(발사각) · st(최종 능력치 네 칸) ·
+   potG · potT(잠재력 1칸 등급 · 종류 — 상세 표시용) · potm(POTM 고정 'live' · 'olstar', 아니면 '') } */
+function plabScore(row, top, ctx) {
+  if (!row) return null;
+  var team = ctx.fixed || teamKey(row.team) || "";
+  var sd = ctx.sds[team] || (ctx.sds[team] = labSdState(team, ctx.choice));
+  var slot = plabSlotOf(row);
+  var pl = !(top > 0.1) ? labStdPl(row, team, { sd: sd, ov: ctx.ov }) : labPl(deckPl(labCard(row, team), sd), slot, top);
+  if (!pl) return null;
+  pl = Object.assign({}, pl, { launchAngle: row.launchAngle || 0 });
+  var rule = plabPotRule(row);
+  if (!pl.potmPot && rule.cap && POT_GRADES.indexOf(pl.pot1) > POT_GRADES.indexOf(rule.cap)) pl.pot1 = rule.cap;
+  else if (!pl.potmPot && rule.srp !== undefined && top > rule.srp && pl.pot1 === "SR+") pl.pot1 = "SR";
+  var isBat = pl.role === "타자";
+  var sdB = calcSDBonus(pl, slot, sd, LAB_SET_POINT, -1);
+  var r = isBat ? calcBat(pl, lineupLu(pl), sdB) : calcPit(pl, lineupLu(pl), sdB);
+  var pt = isBat ? undefined : (pl.position === "선발" ? "선발" : pl.position === "마무리" ? "마무리" : "중계");
+  var pot = getPotScoreByType(pl.pot1, pl.potType1 || (isBat ? "풀스윙" : "장타억제"), SKILL_DATA, pt)
+          + getPotScoreByType(pl.pot2, pl.potType2 || (isBat ? "클러치" : "침착"), SKILL_DATA, pt) + awakenScore(pl);
+  var la = isBat ? (r.laGain || 0) : 0;
+  return { total: r.total, skill: r.skillScore, pot: Math.round(pot * 100) / 100, la: la, potG: pl.pot1 || "", potT: pl.potType1 || (isBat ? "풀스윙" : "장타억제"), potm: pl.potmPot || "",
+    stat: Math.round((r.total - r.skillScore - pot - la) * 100) / 100,
+    st: isBat ? [r.power, r.accuracy, r.eye, r.patience] : [r.speed, r.change, r.stuff, r.control] };
+}
+/* 덱 연구소에 넣을 자리 — 타자는 카드 포지션, 선발 · 중계는 빈 칸 먼저(없으면 첫 칸), 마무리는 CP */
+function plabLabSlot(row, slots) {
+  if (row.role === "타자") return BAT_SLOTS.indexOf(row.subPosition) >= 0 ? row.subPosition : "DH";
+  if (row.position === "마무리") return "CP";
+  var g = row.position === "선발" ? SP_SLOTS : RP_SLOTS;
+  for (var i = 0; i < g.length; i++) if (!slots[g[i]]) return g[i];
+  return g[0];
+}
 /* 자리 배율이 높은 순서 — 1위 타자를 3번에, 2위를 4번에, 3위를 1번에…
    calcBat 은 타순을 보지 않으므로 큰 점수를 큰 배율에 붙이면 그게 최대다 */
 function labSeatOrder() {
@@ -15425,7 +15541,7 @@ export default function App(){
   var pg=null;
   if(tab==="lineup")pg=(<LineupPage mobile={mob} tablet={tbl} players={store.players} savePlayers={store.savePlayers} lineupMap={store.lineupMap} saveLineupMap={store.saveLineupMap} sdState={sdStateWithTeam} setSdState={setSdState} skills={store.skills} decks={decks} curDeckId={curDeckId} onSwitchDeck={handleSwitchDeck} onAddDeck={function(){setShowTeamSelect("add");}} onDeleteDeck={handleDeleteDeck} onChangeTeam={function(){setTeamPick(true);}} userId={userId} authType={authType} gameUrl={kboGameUrl(googleId)} isAdmin={isAdmin} saveSkills={store.saveSkills} rankRecs={store.rankRecs} saveRankRec={store.saveRankRec} in100New={in100New} onIn100={openIn100}/>);
   else if(tab==="myplayers")pg=(<MyPlayersPage mobile={mob} customDex={store.customDex} saveCustomDex={store.saveCustomDex} players={store.players} savePlayers={store.savePlayers} lineupMap={store.lineupMap} saveLineupMap={store.saveLineupMap} skills={store.skills} userId={userId} sdState={sdStateWithTeam} setSdState={setSdState} saveSdState={store.saveSdState} curDeckId={curDeckId}/>);
-  else if(tab==="lab")pg=(<LabPage mobile={mob} teamName={curDeckObj&&curDeckObj.teamName} players={store.players} lineupMap={store.lineupMap} skills={store.skills} labSaves={store.labSaves} saveLab={store.saveLab}
+  else if(tab==="lab")pg=(<LabHub mobile={mob} teamName={curDeckObj&&curDeckObj.teamName} players={store.players} lineupMap={store.lineupMap} skills={store.skills} labSaves={store.labSaves} saveLab={store.saveLab}
     incoming={labIncoming} onIncomingDone={function(){setLabIncoming(null);}} onShareToClub={isGoogle?shareToClub:null} onSuggest={sendSuggestion}/>);
   else if(tab==="postrain")pg=(<PosTrainPage mobile={mob} sdState={sdStateWithTeam} setSdState={setSdState} skills={store.skills}/>);
   else if(tab==="locker")pg=(<LockerRoomPage mobile={mob} players={store.players} savePlayers={store.savePlayers} lineupMap={store.lineupMap} saveLineupMap={store.saveLineupMap} sdState={sdStateWithTeam} setSdState={setSdState} saveSdState={store.saveSdState} skills={store.skills} saveSkills={store.saveSkills} potmList={store.potmList} setPotmList={store.savePotmList} isAdmin={isAdmin}/>);

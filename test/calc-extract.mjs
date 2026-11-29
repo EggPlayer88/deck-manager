@@ -3609,3 +3609,74 @@ function __setSkillData(d){ SKILL_DATA = d || DEFAULT_SKILLS; }
 export { dexAll, findCard, setCustomPlayers, isCustomCard, CUSTOM_MAX, mergePl, __setLiveWeights, __setGlobalPotm, __setSeed, __setSkillData, resolveSkills, DEFAULT_SKILLS, getEnhVal, getPotScoreByType, awkTypesFor, POT_GRADES_AWK, POT_TYPES_AWK_BAT, POT_TYPES_AWK_PIT, potmKey, isPotmFor, getPotmBonus, potmEffect, applyPotmPot, deckPl, getPotmInfo, potmSummary, POTM_LIVE_STAT, POTM_OLSTAR, POTM_SPECIAL_STAT, maxSkillLv, autoSkillLv, effSkillLv, isLvManual, hasPtSkill, ptSkillCount, PT_GROUP_SIZE, PT_GROUPS, PT_MAX_SAME, skillCatOf, normPlayerSkills, normPlayerList, parseHotColdZone, zonesFromRow, canonPlayerName, playerNameGroup, choseong, isChoQuery, dexHay, dexScore, buildDexIndex, dexFitsSlot, dexRank, dexSearch, PLAYER_RENAME, PLAYER_RENAME_BY_TEAM, PLAYER_NAME_GROUPS, canonSkillName, buildDist, compressDist, TRAIN_POINTS, TRAIN_MY_STATS, hasTrainInput, getPercentile, PEAK_SKILLS, PEAK_TRAIN, PEAK_SPEC, PEAK_POT, PEAK_AWK, peakPl, peakSkillSum, peakBuffState, buffName, skillPickable, natSkillMismatch, buildSkillDist, pctFromDist, histFromDist, skillDistKey, slotGroupOf, isWinGroupSlot, rpGroupOf, batMult, BAT_MULT, strMult, strRanks, STR_MULT, RP_WEIGHTS, getRPWeight, rpAppearance, rpOrderMove, rpOrderOf, rpTactic, rpChaseTactic, rpTacKey, rpTacNorm, rpTacLabel, spMult, rpBudget, SP_MULT, skillSlotHint, skillRoleOf, SKILL_ROLE_FIX, SKILL_POS_LIMIT, SKILL_FIXED_BY_POS, SKILL_ALIAS, variantAllowed, pickPaegi, isNatOnlySkill, skillAllowedAt, skillBaseName, DEFAULT_MAJOR, LIVE_SYN_TYPES, liveSynCount, calcSDBonus, sdPick, calcBat, calcPit, getSkillScore, launchAngleReq, launchAngleBonus, launchAngleSkillAdj, launchAngleGain, zonePenalty, ORDER_SKILLS, skillTableName, orderAdjust, orderPl, getW, makeDeckWriter, toDeckFormat, deckLosesAllPlayers, canonJson, normDeck, deckSnap, classifyDeckSave, classifyKeySave, deckShrinkNote, pushAudit, SET_POINTS, FA_SET_PENALTY, cardSetScore, computeLineupSetDeck, detectTeamBuffs, KBO_LEAGUE, KBO_TEAMS, teamKey, sdSideOf, isSelTeam, sdLeagueOf, miTxt, statKey, entryStatKey, statDist, miRanked, matchOne, buildIndex, suggestDeckTeam, FA_CARDS, WILDCARD_CARDS, isOtherTeam, applyTeamFlags, teamFlagStatAdj, SPEC_TRIALS, specTrialsOf, specDistKey, WILDCARD_SET_PENALTY, cardSetPenalty, parseCardCode, OLSTAR_SET_POINTS, NO_AWAKEN_CARDS, awakenScore, betterPot, SD_BAT_ALL, SD_PIT_ALL, SD_RULES, sdWho, SD_ROWS, SD_YEAR_ROWS, SD_TIE_SIDE, optimizeSetDeck, LAB_TIERS, distValueAt, labCat, labScale, labPl, PREBUILT_DIST, PREBUILT_SKILL_DIST, SKILL_TAIL_TOPS, PREBUILT_SKILL_TAIL, LAB_GG_BASE, LAB_GG_OWN_BONUS, LAB_FA_MAX, LAB_GG_STEP, LAB_GG_ANTI_MAX, LAB_OS_ANTI_MAX, LAB_OS_BASE, LAB_OS_OWN_BONUS, LAB_OS_STEP, LAB_BPC_IDX, LAB_SET_POINT, LAB_SLOTS, LAB_PRESET, SHARE_GRADE, shareGrade, sharePot, shareEnh, shareSkillCmp, shareSkillPct, shareTrainScore, shareTrainPct, sqName, labCard, labDeckSlots, LAB_BENCH_N, LAB_USAGE_AT, LAB_USAGE, labUseGroup, labUsageList, labNextEmpty, labSetOf, labRealCounts, labAutoBench, labPickWarn, labStdSdYear, labStdCtxYear, labStdYearGet, labAutoYears, labFaLimit, labGgLimit, isOldOlstar, cardLvType, OLSTAR_SET_POINTS_OLD, OLSTAR_OLD_YEAR, labSdState, LAB_STD_SD, LAB_STD_FIELDS, labStdCtx, labStdPl, labStdRaw, labStdScore, LAB_STD_HOME, labStdGet, labSeatOrder, labBestOrder, labLimits, labYears, labRun, lineupLu, lineupOpts, lineupBat, lineupPit, calcLineupTotal, BAT_SLOTS, SP_SLOTS, RP_SLOTS, CP_MULT };
 export { velWeighted, velMissing, VEL_COLOR, VEL_MISS_TIP, pitWFill };
 export { LEADER_TABLE, LEADER_STEPS, LEADER_SELF_BONUS, LEADER_MAX_LV, LEADER_RECV_SLOTS, leaderGains, leaderLv, leaderSelfBonus, leaderState, leaderOwn, velCounts };
+/* ── 🧑‍🔬 선수 연구소 — 카드 한 장의 상황별 점수 (2026-11-30 사용자) ───────────────
+   사용자: "키운 정도 4단계(보통 = 상위 30%) · 투몰 · 타몰은 빼고 점수는 라인업에 나오는 점수 기준 — in100 덱들이 선호하고 TOTAL 이
+   더 높아지는 셋포를 찍었다는 전제 · 발사각도 넣고 · 같은 선수 여러 카드 다 · 일반 = 상위 10%".
+   덱 연구소 표준 점수와 같은 길(강화 · 각성 · 잠재력 최고 · 세트덱 200 · 구간 = LAB_STD_SD(in100 다수결) · 타순 효과 · 타순 구간 뺌)
+   에 발사각 보너스만 넣는다. 키운 정도 0.1% = 고점판독기(labStdPl), 나머지 = 덱 연구소 티어와 같은 분포의 그 분위(labPl).
+   팀 '' = 팀 무관 — 카드마다 자기 구단 덱에 넣었을 때(타팀 −3 없음, 팀을 비우면 isOtherTeam 이 모두 타팀으로 보므로 카드 구단을 쓴다).
+   팀을 주면 그 덱 기준(타팀 시그 · 임팩 = FA, 국대 = WC, 골글은 늘 선택 팀). 연도 = 그 해 연도 구간(임팩트는 어느 연도든) */
+var PLAB_TOPS = [0.1, 1, 10, 30];
+/* 잠재력 1칸(풀스윙 · 장타억제) SR+ 를 쳐 주는 키운 정도 [타자, 투수] — 이보다 아래 분위면 SR (2026-11-30 사용자: "골글은 0.1% 에서만 SR+,
+   시그는 1% 까지 SR+ — 난이도를 생각했을 때" · 국대는 "권하는 대로" = 타자는 시그처럼 1% 까지, 투수는 골글처럼 0.1% 만).
+   in100(시즌 239 ~ 242) 라인업 SR+ 비율도 같은 쪽: 골글 타자 23% · 선발 28%, 시그 타자 74% · 선발 98% · 불펜 67%,
+   국대 타자 62% · 불펜 0.5%. 여기 없는 종류는 그대로(임팩트 SR+ 85 ~ 100%).
+   SR+ 아래 등급은 서로 0.5점씩만 달라(S 5 ~ SR 7) SR 하나로 센다. 덱 연구소 · 고점판독기는 그대로(이 탭만) */
+var PLAB_SRP_TOP = { "골든글러브": [0.1, 0.1], "시그니처": [1, 1], "국가대표": [1, 0.1] };
+/* POTM 아닌 올스타 · 라이브의 잠재력 1칸 상한 (11-30 사용자 "권하는 대로" · "라이브도 최저로") — in100 라인업(시즌 239 ~ 242)에서
+   POTM 아닌 올스타 129장은 A 가 가장 많고 A 를 넘는 카드 0장, 라이브 53장은 모두 E(사이트는 최저 C 로 센다).
+   POTM 카드는 applyPotmPot 이 정한 고정 등급 그대로 */
+var PLAB_POT_CAP = { "올스타": "A", "라이브": "C" };
+/* 이 탭의 잠재력 1칸 규칙 — { cap: 상한 등급 } 또는 { srp: SR+ 를 치는 마지막 분위 }, 없으면 {}(늘 SR+). 상세 안내도 이것으로 */
+function plabPotRule(row) {
+  if (!row) return {};
+  if (PLAB_POT_CAP[row.cardType]) return { cap: PLAB_POT_CAP[row.cardType] };
+  var t = PLAB_SRP_TOP[row.cardType];
+  return t ? { srp: t[row.role === "타자" ? 0 : 1] } : {};
+}
+function plabSlotOf(row) {
+  return row.role === "타자" ? (BAT_SLOTS.indexOf(row.subPosition) >= 0 ? row.subPosition : "DH") : row.position === "선발" ? "SP1" : row.position === "마무리" ? "CP" : "RP1";
+}
+/* 한 상황의 계산 묶음 — 팀마다 세트덱 상태 하나 · 고점 덧칠은 묶음 안에서 같이 쓴다(labStdPl 의 ov) */
+function plabCtx(team, year, isBat) {
+  var y = year ? String(year) : "";
+  return { fixed: teamKey(team || ""), choice: y ? labStdSdYear(isBat ? y : "", isBat ? "" : y) : LAB_STD_SD, sds: {}, ov: {} };
+}
+/* 팀 덱에 넣을 수 있는 카드인가 — 자팀 · 골글 · 올스타 · FA(임팩 · 시그) · WC(국대)는 되고 타팀 라이브는 안 된다(labLimits 와 같은 규칙) */
+function plabUsable(row, team) {
+  if (!team || !isOtherTeam(row, team) || row.cardType === "골든글러브" || row.cardType === "올스타") return true;
+  return !!(FA_CARDS[row.cardType] || WILDCARD_CARDS[row.cardType]);
+}
+/* 점수 = { total(라인업 선수 점수 눈금) · stat(능력치 · 세트덱 · 팀 버프 몫) · skill · pot(잠재력 · 각성) · la(발사각) · st(최종 능력치 네 칸) ·
+   potG · potT(잠재력 1칸 등급 · 종류 — 상세 표시용) · potm(POTM 고정 'live' · 'olstar', 아니면 '') } */
+function plabScore(row, top, ctx) {
+  if (!row) return null;
+  var team = ctx.fixed || teamKey(row.team) || "";
+  var sd = ctx.sds[team] || (ctx.sds[team] = labSdState(team, ctx.choice));
+  var slot = plabSlotOf(row);
+  var pl = !(top > 0.1) ? labStdPl(row, team, { sd: sd, ov: ctx.ov }) : labPl(deckPl(labCard(row, team), sd), slot, top);
+  if (!pl) return null;
+  pl = Object.assign({}, pl, { launchAngle: row.launchAngle || 0 });
+  var rule = plabPotRule(row);
+  if (!pl.potmPot && rule.cap && POT_GRADES.indexOf(pl.pot1) > POT_GRADES.indexOf(rule.cap)) pl.pot1 = rule.cap;
+  else if (!pl.potmPot && rule.srp !== undefined && top > rule.srp && pl.pot1 === "SR+") pl.pot1 = "SR";
+  var isBat = pl.role === "타자";
+  var sdB = calcSDBonus(pl, slot, sd, LAB_SET_POINT, -1);
+  var r = isBat ? calcBat(pl, lineupLu(pl), sdB) : calcPit(pl, lineupLu(pl), sdB);
+  var pt = isBat ? undefined : (pl.position === "선발" ? "선발" : pl.position === "마무리" ? "마무리" : "중계");
+  var pot = getPotScoreByType(pl.pot1, pl.potType1 || (isBat ? "풀스윙" : "장타억제"), SKILL_DATA, pt)
+          + getPotScoreByType(pl.pot2, pl.potType2 || (isBat ? "클러치" : "침착"), SKILL_DATA, pt) + awakenScore(pl);
+  var la = isBat ? (r.laGain || 0) : 0;
+  return { total: r.total, skill: r.skillScore, pot: Math.round(pot * 100) / 100, la: la, potG: pl.pot1 || "", potT: pl.potType1 || (isBat ? "풀스윙" : "장타억제"), potm: pl.potmPot || "",
+    stat: Math.round((r.total - r.skillScore - pot - la) * 100) / 100,
+    st: isBat ? [r.power, r.accuracy, r.eye, r.patience] : [r.speed, r.change, r.stuff, r.control] };
+}
+/* 덱 연구소에 넣을 자리 — 타자는 카드 포지션, 선발 · 중계는 빈 칸 먼저(없으면 첫 칸), 마무리는 CP */
+function plabLabSlot(row, slots) {
+  if (row.role === "타자") return BAT_SLOTS.indexOf(row.subPosition) >= 0 ? row.subPosition : "DH";
+  if (row.position === "마무리") return "CP";
+  var g = row.position === "선발" ? SP_SLOTS : RP_SLOTS;
+  for (var i = 0; i < g.length; i++) if (!slots[g[i]]) return g[i];
+  return g[0];
+}
+export { PLAB_TOPS, PLAB_SRP_TOP, PLAB_POT_CAP, plabPotRule, plabSlotOf, plabCtx, plabUsable, plabScore, plabLabSlot };

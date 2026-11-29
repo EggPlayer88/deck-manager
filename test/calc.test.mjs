@@ -21,6 +21,7 @@ import {
   lineupLu, lineupOpts, lineupBat, lineupPit, calcLineupTotal, BAT_SLOTS, SP_SLOTS, RP_SLOTS, CP_MULT,
 } from './calc-extract.mjs';
 import { POS_TRAIN } from './calc-extract.mjs';
+import { PLAB_TOPS, PLAB_SRP_TOP, PLAB_POT_CAP, plabPotRule, plabSlotOf, plabCtx, plabUsable, plabScore } from './calc-extract.mjs';
 import { LEADER_TABLE as L_TABLE, LEADER_STEPS as L_STEPS, LEADER_SELF_BONUS as L_SELF, leaderGains as L_gains, leaderLv as L_lv, computeLineupSetDeck as L_csd, calcSDBonus as L_sdb, calcPit as L_pit, lineupLu as L_lu, velCounts as L_vc, rankTrainMissing as L_rtm } from './calc-extract.mjs';
 import { LEADER_MAX_LV as L_MAX } from './calc-extract.mjs';
 import { velWeighted as V_velWeighted, velMissing as V_velMissing, getPW as V_getPW, getEnhVal as V_getEnhVal, calcSDBonus as V_calcSDBonus, calcPit as V_calcPit, pitStatScore as V_pitStatScore, CATCH_LEAD_PIT as V_CATCH, v11EditCopy as V_v11EditCopy, applyV11 as V_applyV11, v11WeightsOk as V_v11WeightsOk, rankTrainMissing as V_rankTrainMissing, lineupLu as V_lineupLu, __setSeed as V_setSeed, mergePl as V_mergePl, peakPl as V_peakPl, LAB_STD_FIELDS as V_LAB_STD_FIELDS } from './calc-extract.mjs';
@@ -4509,6 +4510,58 @@ eq('뽑기 확률 표는 여전히 철완(134139) 하나만', ['철완(150159)',
 eq('철완 150 ~ 159 · 160 ~ 166 은 메이저', (DEFAULT_SKILLS._major['선발']['철완(150159)'] && DEFAULT_SKILLS._major['선발']['철완(160166)']) ? 1 : 0, 1);
 
 __setScoreVer('v10');
+
+console.log('\n[선수 연구소] 잠재력 1칸 규칙 — 골글 · 국대 투수 0.1% 만 SR+ · 시그 · 국대 타자 1% 까지 · 올스타 A · 라이브 최저 C · POTM 고정 (2026-11-30 사용자)');
+{
+  __setScoreVer('v11');
+  const bat = (o) => Object.assign({ id: 'plb', name: '연구타자', role: '타자', position: '타자', subPosition: 'SS', hand: '우', stars: 5,
+    cardType: '골든글러브', team: '기아', year: '2018', power: 100, accuracy: 95, eye: 80, patience: 60 }, o);
+  const pit = (o) => Object.assign({ id: 'plp', name: '연구투수', role: '투수', position: '중계', hand: '우', stars: 5,
+    cardType: '골든글러브', team: '기아', year: '2022', change: 100, stuff: 100, control: 80 }, o);
+  const S = (row, top, team) => plabScore(row, top, plabCtx(team || '', '', row.role === '타자'));
+  eq('키운 정도 네 단계 0.1 · 1 · 10 · 30', PLAB_TOPS.join(',') === '0.1,1,10,30' ? 1 : 0, 1);
+  eq('규칙 — 골글 타자 0.1% 만', plabPotRule(bat()).srp, 0.1);
+  eq('규칙 — 골글 투수 0.1% 만', plabPotRule(pit()).srp, 0.1);
+  eq('규칙 — 시그 타자 · 투수 1% 까지', plabPotRule(bat({ cardType: '시그니처' })).srp + plabPotRule(pit({ cardType: '시그니처' })).srp, 2);
+  eq('규칙 — 국대 타자 1% 까지', plabPotRule(bat({ cardType: '국가대표' })).srp, 1);
+  eq('규칙 — 국대 투수 0.1% 만', plabPotRule(pit({ cardType: '국가대표' })).srp, 0.1);
+  eq('규칙 — 올스타 A · 라이브 C', (plabPotRule(bat({ cardType: '올스타' })).cap + plabPotRule(pit({ cardType: '라이브' })).cap) === 'AC' ? 1 : 0, 1);
+  eq('규칙 — 임팩트는 없음(늘 SR+)', Object.keys(plabPotRule(bat({ cardType: '임팩트', impactType: '빅게임헌터' }))).length, 0);
+  const grades = (row) => PLAB_TOPS.map((t) => S(row, t).potG).join('/');
+  const want = [
+    ['골글 타자', bat(), 'SR+/SR/SR/SR'], ['시그 타자', bat({ cardType: '시그니처' }), 'SR+/SR+/SR/SR'],
+    ['국대 타자', bat({ cardType: '국가대표', year: '2014' }), 'SR+/SR+/SR/SR'], ['국대 투수', pit({ cardType: '국가대표', year: '2023' }), 'SR+/SR/SR/SR'],
+    ['시그 투수', pit({ cardType: '시그니처' }), 'SR+/SR+/SR/SR'], ['임팩트 타자', bat({ cardType: '임팩트', impactType: '빅게임헌터', stars: 4 }), 'SR+/SR+/SR+/SR+'],
+    ['올스타 타자(POTM 아님)', bat({ cardType: '올스타', year: '2026' }), 'A/A/A/A'], ['라이브 투수(POTM 아님)', pit({ cardType: '라이브', year: '2026' }), 'C/C/C/C'],
+  ];
+  want.forEach(([n, row, w]) => { const g = grades(row); eq(n + ' 잠재력 1칸 0.1/1/10/30 = ' + w, g === w ? 1 : 0, 1); if (g !== w) console.log('       받음 ' + g); });
+  /* 점수 몫 — 풀스윙 SR 7 · SR+ 14, 클러치 A 1.75, 각성 고점 A 7.1(골글) · 올스타 S 10, 라이브는 각성 없음 · 장타억제(불펜) C −5 · 침착(불펜) A 1.75 */
+  eq('골글 타자 10% 잠재력 몫 = 7 + 1.75 + 7.1', S(bat(), 10).pot, 15.85, 1e-9);
+  eq('골글 타자 0.1% 잠재력 몫 = 14 + 1.75 + 7.1', S(bat(), 0.1).pot, 22.85, 1e-9);
+  eq('올스타 타자 잠재력 몫 = 1.75 + 1.75 + 10', S(bat({ cardType: '올스타', year: '2026' }), 10).pot, 13.5, 1e-9);
+  eq('라이브 중계 잠재력 몫 = −5 + 1.75 (각성 없음)', S(pit({ cardType: '라이브', year: '2026' }), 10).pot, -3.25, 1e-9);
+  const s10 = S(bat(), 10);
+  eq('점수 구성 합 = total', Math.round((s10.stat + s10.skill + s10.pot + s10.la) * 100) / 100, s10.total, 0.011);
+  eq('같은 카드는 키운 정도가 높을수록 점수가 높다(골글 타자)', PLAB_TOPS.map((t) => S(bat(), t).total).every((v, i, a) => !i || v < a[i - 1]) ? 1 : 0, 1);
+  /* POTM — 고정 등급 그대로(라이브 모두 A · 올스타 A + 클러치 SR+), 규칙은 손대지 않는다 */
+  __setGlobalPotm([{ name: '연구투수', team: '기아' }, { name: '연구타자', team: '기아' }]);
+  const lv = S(pit({ cardType: '라이브', year: '2026' }), 10), os = S(bat({ cardType: '올스타', year: '2026' }), 10);
+  eq('POTM 라이브 — 1칸 A · potm live', lv.potG + '|' + lv.potm === 'A|live' ? 1 : 0, 1);
+  eq('POTM 올스타 — 1칸 A · potm olstar', os.potG + '|' + os.potm === 'A|olstar' ? 1 : 0, 1);
+  eq('POTM 올스타 잠재력 몫 = 1.75 + 클러치 SR+ 10 + 각성 S 10', os.pot, 21.75, 1e-9);
+  eq('POTM 아닌 카드는 potm 빈칸', S(bat(), 10).potm === '' ? 1 : 0, 1);
+  __setGlobalPotm([]);
+  /* 팀 덱 — 타팀 라이브는 못 넣고, 국대는 WC · 시그 · 임팩은 FA · 골글 · 올스타는 그대로 */
+  eq('팀 무관이면 다 넣는다', plabUsable(pit({ cardType: '라이브' }), '') ? 1 : 0, 1);
+  eq('타팀 라이브는 못 넣는다', plabUsable(pit({ cardType: '라이브' }), '삼성') ? 1 : 0, 0);
+  eq('자팀 라이브는 넣는다', plabUsable(pit({ cardType: '라이브' }), '기아') ? 1 : 0, 1);
+  eq('타팀 국대 · 시그 · 임팩 · 골글 · 올스타는 넣는다', ['국가대표', '시그니처', '임팩트', '골든글러브', '올스타'].every((ct) => plabUsable(bat({ cardType: ct }), '삼성')) ? 1 : 0, 1);
+  eq('자리 — 유격 SS · 지명 DH · 선발 SP1 · 중계 RP1 · 마무리 CP', [plabSlotOf(bat()), plabSlotOf(bat({ subPosition: 'DH' })), plabSlotOf(pit({ position: '선발' })), plabSlotOf(pit()), plabSlotOf(pit({ position: '마무리' }))].join(',') === 'SS,DH,SP1,RP1,CP' ? 1 : 0, 1);
+  const fa = S(bat({ cardType: '시그니처' }), 10, '삼성'), own = S(bat({ cardType: '시그니처' }), 10);
+  eq('타팀 덱(FA)이면 점수가 달라진다(시그)', fa.total !== own.total ? 1 : 0, 1);
+  eq('잠재력 규칙은 팀과 상관없다(시그 10% SR)', fa.potG === 'SR' && own.potG === 'SR' ? 1 : 0, 1);
+  __setScoreVer('v10');
+}
 
 console.log(`\n결과: ${pass} 통과 / ${fail} 실패\n`);
 process.exit(fail ? 1 : 0);
