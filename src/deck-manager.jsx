@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { downloadSquadImage as downloadSquadTemplate } from "./squad-share.js";
+import { photoIndex, alivePhoto } from "../scripts/photo-lib.mjs";
 import KboPromoBanner from "./KboPromoBanner.jsx";
 /* 클럽 라운지 — 화면은 club-lounge.jsx, 서버 일은 club-api.js. 이 파일은 덱 계산(카드 표기·점수)만 넘겨 준다 */
 import ClubLoungePage, { CLUB_IMPACT_SHORT, CLUB_SCORE_TAG } from "./club-lounge.jsx";
@@ -69,7 +70,7 @@ var getPlayerSaveError = _SB.getPlayerSaveError || function(){ return null; };
 var clearPlayerSaveError = _SB.clearPlayerSaveError || function(){};
 var deleteGlobalPlayer = _SB.deleteGlobalPlayer || function(){ return Promise.resolve(false); };
 var uploadPlayerPhoto = _SB.uploadPlayerPhoto || function(){ return Promise.resolve(null); };
-var listPlayerPhotos = _SB.listPlayerPhotos || function(){ return Promise.resolve([]); };
+var listPlayerPhotos = _SB.listPlayerPhotos || function(){ return Promise.resolve({}); };
 var deletePlayerPhoto = _SB.deletePlayerPhoto || function(){ return Promise.resolve(false); };
 var listAllPhotos = _SB.listAllPhotos || function(){ return Promise.resolve([]); };
 var loadPhotoManifest = _SB.loadPhotoManifest || function(){ return Promise.resolve(null); };
@@ -164,6 +165,7 @@ function isCustomCard(pl) {
 }
 var PHOTO_CACHE = {};
 var PHOTO_MANIFEST_LOADED = false; /* 매니페스트를 받았으면 선수별 버킷 조회를 하지 않는다 */
+var PHOTO_INDEX = null; /* 매니페스트에 있는 사진 주소 모음 — 고른 사진이 지워졌는지 본다 (못 받았으면 null) */
 
 /* 카드 사진의 세로 맞춤 위치(%). 모든 사진에 같은 값을 쓴다.
 
@@ -190,6 +192,7 @@ function getLogoForCard(team, year) {
    같은 선수라도 팀을 옮기면 유니폼이 다르다 (도감 1,085명 중 190명).
    파일명에 팀을 붙이면(최형우_삼성.png) 그 팀 카드에만 붙고,
    팀 없이 올린 사진(최형우.png)은 나머지 팀 전부의 기본이 된다.
+   여러 장이면 번호가 가장 큰 것(새 사진)이 맨 앞 = 기본 사진이다 (photo-lib 의 newestFirst).
    PHOTO_CACHE 모양: { 선수이름: { '': [url…], '기아': [url…] } } */
 function getPhotoList(name, team) {
   var byTeam = PHOTO_CACHE[name];
@@ -203,6 +206,9 @@ function getPhotoUrl(name, team) {
   return (urls && urls.length > 0) ? urls[0] : "";
 }
 function getPhotoUrls(name, team) { return getPhotoList(name, team); }
+/* 사용자가 고른 사진(photoUrl). 그 사진이 지워졌으면 '' — 카드는 기본 사진으로 넘어간다.
+   덱에 저장된 값은 건드리지 않는다. 보여 줄 때만 이 함수를 거친다 (2026-11-30) */
+function pickedPhoto(pl) { return alivePhoto(pl && pl.photoUrl, PHOTO_INDEX); }
 
 /* 사진 매니페스트(_index.json) 한 장으로 전역 캐시를 통째로 채운다.
    이게 성공하면 라인업을 열 때 선수마다 버킷을 훑던 호출이 전부 사라진다.
@@ -211,6 +217,7 @@ function applyPhotoManifest(m) {
   if (!m || !m.photos) return false;
   /* 합치지 않고 통째로 바꾼다 — 지워진 사진이 캐시에 남지 않도록 */
   PHOTO_CACHE = m.photos;
+  PHOTO_INDEX = photoIndex(m.photos);
   PHOTO_MANIFEST_LOADED = true;
   return true;
 }
@@ -4095,7 +4102,7 @@ function DiamondView(p) {
         var b = slotMap[pos] || null;
         return (
           <div key={pos} onClick={onClick ? function() { onClick(pos); } : undefined} style={{ position: "absolute", left: co.x + "%", top: co.y + "%", transform: "translate(-50%,-50%)", textAlign: "center", cursor: onClick ? "pointer" : "default" }}>
-            {b ? (<PlayerCard player={Object.assign({},b,{photoUrl:b.photoUrl||getPhotoUrl(b.name,b.team)})} size={mob?"sm":"sm"} showPhoto={true} />) : (
+            {b ? (<PlayerCard player={Object.assign({},b,{photoUrl:pickedPhoto(b)||getPhotoUrl(b.name,b.team)})} size={mob?"sm":"sm"} showPhoto={true} />) : (
               <div style={{ width: mob?46:52, height: mob?64:72, borderRadius: 5, background: "var(--inner)", border: "1px dashed var(--bd)", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center" }}>
                 <span style={{ fontSize: mob?12:14, opacity: 0.2 }}>{"+"}</span>
                 <span style={{ fontSize: mob?7:8, color: "var(--td)", fontWeight: 700 }}>{pos}</span>
@@ -4115,7 +4122,7 @@ function PCard(p) {
   var d = p.p;
   return (
     <div style={{ display: "flex", flexDirection: "column", alignItems: "center" }}>
-      <PlayerCard player={Object.assign({},d,{photoUrl:d.photoUrl||getPhotoUrl(d.name,d.team)})} size={p.size || "md"} showPhoto={true} />
+      <PlayerCard player={Object.assign({},d,{photoUrl:pickedPhoto(d)||getPhotoUrl(d.name,d.team)})} size={p.size || "md"} showPhoto={true} />
     </div>
   );
 }
@@ -7064,10 +7071,10 @@ function LineupPage(p) {
        이 함수는 렌더 도중에도 불리므로, 곧바로 값을 알더라도 await 로 한 틱 물러나
        렌더가 끝난 뒤에 상태를 바꾼다.
        담는 모양은 전역 캐시와 같다 — { 팀: [url…] }, 팀 무관은 '' 키.
-       폴백 경로(listPlayerPhotos)는 팀 구분이 없으므로 전부 '' 로 넣는다. */
+       폴백 경로(listPlayerPhotos)도 같은 모양으로 돌려준다. */
     var byTeam = PHOTO_MANIFEST_LOADED
       ? await Promise.resolve(PHOTO_CACHE[name] || {})
-      : { '': (await listPlayerPhotos(name)) || [] };
+      : (await listPlayerPhotos(name)) || {};
     photoCacheRef.current[name] = byTeam;
     PHOTO_CACHE[name] = byTeam; /* 전역 캐시 업데이트 */
     setPhotoCache(function(prev){
@@ -7606,7 +7613,7 @@ function LineupPage(p) {
             <span>{idx + 1}</span>
             {idx < 8 && (<span className="lu-arrow" title={"타순 바꾸기"} onClick={function(e) { e.stopPropagation(); swapOrder(idx, idx+1); }} style={{ fontSize: 12, cursor: "pointer", color: "var(--td)", lineHeight: 1 }}>{"▼"}</span>)}
           </div>
-          <PlayerCard player={(function(){ var ph=getPhotos(pl.name,pl.team); var url=pl.photoUrl||(ph&&ph.length>0?ph[0]:''); return url!==pl.photoUrl?Object.assign({},pl,{photoUrl:url}):pl; })()} size={mob?"sm":"md"} showPhoto={true} />
+          <PlayerCard player={(function(){ var ph=getPhotos(pl.name,pl.team); var url=pickedPhoto(pl)||(ph&&ph.length>0?ph[0]:''); return url!==pl.photoUrl?Object.assign({},pl,{photoUrl:url}):pl; })()} size={mob?"sm":"md"} showPhoto={true} />
           <div style={{ minWidth: 0 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap" }}><Badge type={pl.cardType} /><span style={{ fontWeight: 700, color: "var(--t1)", fontSize: 16, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{pl.name}</span><PotmBadge pl={pl} sdState={sdState} size="sm" /></div>
             <div style={{ fontSize: 14, color: "var(--td)", marginTop: 2 }}>{pl.hand + "타·" + (pl.enhance || "") + (pl.cardType==="임팩트" && pl.impactType ? " · "+pl.impactType : pl.year ? " · "+pl.year : "")}</div>
@@ -7664,11 +7671,12 @@ function LineupPage(p) {
             var photos = getPhotos(pl.name,pl.team);
             if (photos === undefined) { loadPhotosForPlayer(pl.name); return null; }
             if (!photos || photos.length === 0) return null;
+            var picked = pickedPhoto(pl);
             return (
               <div style={{marginBottom:10,display:"flex",alignItems:"center",gap:8,flexWrap:"wrap"}}>
                 <span style={{fontSize:13,color:"var(--td)",flexShrink:0}}>{"선수사진:"}</span>
                 {photos.map(function(url, i){
-                  var isCur = pl.photoUrl === url;
+                  var isCur = picked === url;
                   var pos = PHOTO_POS+"%";
                   return (
                     <div key={i} onClick={function(){updatePl(pl.id,"photoUrl",isCur?"":url);}}
@@ -7677,7 +7685,7 @@ function LineupPage(p) {
                     </div>
                   );
                 })}
-                {pl.photoUrl && (<button onClick={function(){updatePl(pl.id,"photoUrl","");}} style={{padding:"3px 8px",fontSize:12,background:"rgba(239,83,80,0.08)",border:"1px solid rgba(239,83,80,0.2)",borderRadius:4,color:"#EF5350",cursor:"pointer",flexShrink:0}}>{"사진 제거"}</button>)}
+                {picked && (<button onClick={function(){updatePl(pl.id,"photoUrl","");}} style={{padding:"3px 8px",fontSize:12,background:"rgba(239,83,80,0.08)",border:"1px solid rgba(239,83,80,0.2)",borderRadius:4,color:"#EF5350",cursor:"pointer",flexShrink:0}}>{"사진 제거"}</button>)}
               </div>
             );
           })()}
@@ -7765,7 +7773,7 @@ function LineupPage(p) {
       <React.Fragment key={pl.id}>
         <div {...rowDrag} onClick={function() { setSelId(isSel ? null : pl.id); }} className="sk-anim" style={{ display: "grid", gridTemplateColumns: mob ? LINEUP_COLS_MOB : skSplit ? LINEUP_COLS_SPLIT : LINEUP_COLS, alignItems: "center", gap: mob ? LINEUP_GAP_MOB : LINEUP_GAP, padding: "8px 10px", background: rowOver ? "rgba(255,213,79,0.12)" : isSel ? "var(--ta)" : (idx % 2 === 0 ? "var(--re)" : "transparent"), borderBottom: "1px solid var(--bd)", cursor: spRow ? "grab" : "pointer", borderLeft: rowOver ? "3px solid var(--acc)" : isSel ? "3px solid var(--acp)" : "3px solid transparent", opacity: rowFrom ? 0.4 : 1, transition: "grid-template-columns " + (0.45 * SPLIT_SLOW) + "s " + SPLIT_EASE }}>
           {pitNo(slot, idx, true)}
-          <PlayerCard player={(function(){ var ph=getPhotos(pl.name,pl.team); var url=pl.photoUrl||(ph&&ph.length>0?ph[0]:''); return url!==pl.photoUrl?Object.assign({},pl,{photoUrl:url}):pl; })()} size={mob?"sm":"md"} showPhoto={true} />
+          <PlayerCard player={(function(){ var ph=getPhotos(pl.name,pl.team); var url=pickedPhoto(pl)||(ph&&ph.length>0?ph[0]:''); return url!==pl.photoUrl?Object.assign({},pl,{photoUrl:url}):pl; })()} size={mob?"sm":"md"} showPhoto={true} />
           <div style={{ minWidth: 0 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap" }}><Badge type={pl.cardType} /><span style={{ fontWeight: 700, color: "var(--t1)", fontSize: 16 }}>{pl.name}</span><PotmBadge pl={pl} sdState={sdState} size="sm" /></div>
             <div style={{ fontSize: 14, color: "var(--td)", marginTop: 2 }}>{pl.hand + "투·" + (pl.enhance || "") + (pl.cardType==="임팩트" && pl.impactType ? " · "+pl.impactType : pl.year ? " · "+pl.year : "")}</div>
@@ -7825,11 +7833,12 @@ function LineupPage(p) {
             var photos = getPhotos(pl.name,pl.team);
             if (photos === undefined) { loadPhotosForPlayer(pl.name); return null; }
             if (!photos || photos.length === 0) return null;
+            var picked = pickedPhoto(pl);
             return (
               <div style={{marginBottom:10,display:"flex",alignItems:"center",gap:8,flexWrap:"wrap"}}>
                 <span style={{fontSize:13,color:"var(--td)",flexShrink:0}}>{"선수사진:"}</span>
                 {photos.map(function(url, i){
-                  var isCur = pl.photoUrl === url;
+                  var isCur = picked === url;
                   var pos = PHOTO_POS+"%";
                   return (
                     <div key={i} onClick={function(){updatePl(pl.id,"photoUrl",isCur?"":url);}}
@@ -7838,7 +7847,7 @@ function LineupPage(p) {
                     </div>
                   );
                 })}
-                {pl.photoUrl && (<button onClick={function(){updatePl(pl.id,"photoUrl","");}} style={{padding:"3px 8px",fontSize:12,background:"rgba(239,83,80,0.08)",border:"1px solid rgba(239,83,80,0.2)",borderRadius:4,color:"#EF5350",cursor:"pointer",flexShrink:0}}>{"사진 제거"}</button>)}
+                {picked && (<button onClick={function(){updatePl(pl.id,"photoUrl","");}} style={{padding:"3px 8px",fontSize:12,background:"rgba(239,83,80,0.08)",border:"1px solid rgba(239,83,80,0.2)",borderRadius:4,color:"#EF5350",cursor:"pointer",flexShrink:0}}>{"사진 제거"}</button>)}
               </div>
             );
           })()}

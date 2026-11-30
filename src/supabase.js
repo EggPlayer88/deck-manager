@@ -2,7 +2,7 @@ import { createClient } from '@supabase/supabase-js';
 /* 선수 사진의 이름↔파일명 인코딩 규칙은 scripts/photo-lib.mjs 한 곳에만 둔다.
    올리는 쪽(npm run photos)과 읽는 쪽(이 파일)이 같은 규칙을 써야 하므로,
    복사해 두면 한쪽만 바뀌었을 때 이미 올라간 사진을 통째로 못 찾게 된다. */
-import { PHOTO_BUCKET, MANIFEST_FILE, encodeName, decodeName, buildManifest, parsePhotoName } from '../scripts/photo-lib.mjs';
+import { PHOTO_BUCKET, MANIFEST_FILE, encodeName, decodeName, buildManifest, parsePhotoName, newestFirst } from '../scripts/photo-lib.mjs';
 
 var SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL || '';
 var SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || '';
@@ -355,16 +355,12 @@ export function photoPublicUrl(storageName) {
   return SUPABASE_URL + '/storage/v1/object/public/' + PHOTO_BUCKET + '/' + storageName;
 }
 
+/* 매니페스트를 못 받았을 때 한 선수의 사진 — 매니페스트와 같은 모양 { 팀: [url…] } 으로 돌려준다.
+   팀을 안 가리고 한 줄로 섞으면, 번호가 큰 다른 팀 사진이 카드의 기본이 될 수 있다 */
 export async function listPlayerPhotos(playerName) {
-  if (!supabase || !playerName) return [];
-  var data = await listAllPhotoFiles();
-  var filtered = data.filter(function(f) {
-    /* 폴백 경로라 팀은 가리지 않는다 — 이름만 맞으면 전부 돌려준다.
-       (매니페스트가 있을 때는 이 함수를 쓰지 않는다) */
-    return parsePhotoName(f.name).name === playerName;
-  });
-  filtered.sort(function(a, b) { return a.name.localeCompare(b.name); });
-  return filtered.map(function(f) { return photoPublicUrl(f.name); });
+  if (!supabase || !playerName) return {};
+  var m = normalizeManifest(buildManifest(await listAllPhotoFiles()));
+  return (m && m.photos[playerName]) || {};
 }
 
 export async function deletePlayerPhoto(fileName) {
@@ -402,22 +398,26 @@ export async function listAllPhotos() {
 /* 저장 모양(파일명) → 앱이 쓰는 모양
      { 선수이름: { '': [url…], '기아': [url…], '삼성': [url…] } }
    '' 는 팀 무관 사진이다. 카드는 팀이 맞는 것을 먼저 쓰고, 없으면 '' 를 쓴다.
+   순서도 여기서 다시 맞춘다(번호 큰 것 먼저) — 예전 도구가 만든 매니페스트를 읽어도 기본 사진이 같아야 한다.
 
    v1(팀 개념이 없던 모양: 이름 → 배열)도 읽는다 — 배포와 매니페스트 갱신 사이에
    옛 파일이 남아 있어도 화면이 깨지지 않게 하기 위해서다. */
 function normalizeManifest(m) {
   if (!m || !m.photos) return null;
+  var toUrls = function (list) {
+    return (list || []).filter(function (e) { return e && e.f; }).map(function (e) { return e.f; })
+      .sort(newestFirst).map(photoPublicUrl);
+  };
   var photos = {};
   Object.keys(m.photos).forEach(function (name) {
     var src = m.photos[name];
     var byTeam = {};
     if (Array.isArray(src)) {
       /* v1 — 전부 팀 무관으로 본다 */
-      byTeam[''] = src.filter(function (e) { return e && e.f; }).map(function (e) { return photoPublicUrl(e.f); });
+      byTeam[''] = toUrls(src);
     } else if (src && typeof src === 'object') {
       Object.keys(src).forEach(function (team) {
-        var urls = (src[team] || []).filter(function (e) { return e && e.f; })
-          .map(function (e) { return photoPublicUrl(e.f); });
+        var urls = toUrls(src[team]);
         if (urls.length) byTeam[team] = urls;
       });
     }

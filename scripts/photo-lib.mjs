@@ -59,6 +59,37 @@ export function parsePhotoName(storageName) {
   return { name: name.replace(/\d+$/, ''), team, idx: m ? Number(m[1]) : 0 };
 }
 
+/* 같은 선수 · 같은 팀 사진의 순서 — 번호가 큰 것이 먼저. 맨 앞 장이 카드의 기본 사진이다 (2026-11-30 사용자 확정).
+   사진을 새로 그리면 같은 이름을 덮지 않고 번호를 올려 올린다(최형우_삼성2) — 사진 주소는 브라우저가 1년 기억해서
+   덮어쓰면 이미 본 사람에게는 옛 그림이 계속 보인다. 그래서 큰 번호 = 새 사진이다.
+   번호는 숫자로 견주고(10 이 2 보다 새것), 번호 없는 파일은 0 번이다.
+   번호가 같으면(확장자만 다른 중복) 파일명 순 — findShadowed 의 설명과 맞춘 것이다. */
+export function newestFirst(a, b) {
+  return parsePhotoName(b).idx - parsePhotoName(a).idx || a.localeCompare(b);
+}
+
+/* 지금 있는 사진 주소 모음 — photos 는 앱이 쓰는 모양 { 이름: { 팀: [url…] } } */
+export function photoIndex(photos) {
+  const urls = new Set();
+  let base = '';
+  for (const byTeam of Object.values(photos || {}))
+    for (const list of Object.values(byTeam || {}))
+      for (const u of list) {
+        urls.add(u);
+        if (!base) base = u.slice(0, u.lastIndexOf('/') + 1);
+      }
+  return { base, urls };
+}
+
+/* 선수에 저장된 '고른 사진' 주소가 아직 쓸 수 있으면 그대로, 지워진 사진이면 '' (부르는 쪽이 기본 사진을 쓴다).
+   우리 사진함 주소일 때만 따진다 — 다른 주소나 직접 넣은 그림(data:)은 그대로 둔다.
+   목록을 못 받았으면(index 없음) 있는지 알 수 없으니 그대로 둔다. 저장된 값은 바꾸지 않는다. */
+export function alivePhoto(url, index) {
+  if (!url || typeof url !== 'string') return '';
+  if (!index || !index.base || !url.startsWith(index.base)) return url;
+  return index.urls.has(url.split('?')[0]) ? url : '';
+}
+
 /* 이름만 필요할 때 (옛 이름 유지 — 부르는 곳이 있다) */
 export function playerNameFromStorageName(storageName) {
   return parsePhotoName(storageName).name;
@@ -93,9 +124,9 @@ export function buildManifest(files) {
     const byTeam = photos[name] = photos[name] || {};
     (byTeam[team] = byTeam[team] || []).push({ f: f.name });
   }
-  /* 같은 선수·같은 팀의 사진은 파일명 순 — 이승엽1, 이승엽2 순서가 유지된다 */
+  /* 같은 선수·같은 팀의 사진은 번호가 큰 것(새 사진)이 먼저 — 이승엽2, 이승엽1 */
   for (const byTeam of Object.values(photos))
-    for (const list of Object.values(byTeam)) list.sort((a, b) => a.f.localeCompare(b.f));
+    for (const list of Object.values(byTeam)) list.sort((a, b) => newestFirst(a.f, b.f));
   /* v2 = 팀별로 나뉜 모양. 팀 무관 사진은 "" 키에 들어간다 */
   return { v: 2, updatedAt: new Date().toISOString(), photos };
 }
@@ -124,7 +155,7 @@ export function walkImages(fs, path, dir, base = '') {
 
 /* ── 확장자만 다른 중복 찾기 ──
    같은 사진을 새로 올려도 확장자가 다르면 옛 파일이 버킷에 그대로 남는다.
-   buildManifest 는 파일명 순으로 첫 장을 고르는데 '.png' 가 '.webp' 보다 앞서서,
+   번호가 같으면 파일명 순으로 첫 장을 고르는데 '.png' 가 '.webp' 보다 앞서서,
    옛 그림이 카드에 뜨고 새 그림은 묻힌다 — 업로드는 성공했는데 웹에는 안 보인다.
    같은 선수의 여러 장(이승엽1 · 이승엽2)은 base 가 다르므로 여기 안 걸린다.
    keep 은 .webp 를 우선한다 (업로드 파이프라인이 내보내는 형식). */

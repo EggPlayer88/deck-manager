@@ -9,7 +9,7 @@ import path from 'node:path';
 import os from 'node:os';
 import {
   encodeName, decodeName, playerNameFromStorageName, buildManifest, walkImages, parsePhotoName,
-  findShadowed,
+  findShadowed, newestFirst, photoIndex, alivePhoto,
 } from '../scripts/photo-lib.mjs';
 
 let pass = 0, fail = 0;
@@ -45,13 +45,20 @@ const m1 = buildManifest(files);
 eq('버전은 2', m1.v, 2);
 eq('선수별로 묶인다', Object.keys(m1.photos).sort(), ['김도영', '이승엽', '최형우']);
 eq('팀 없는 사진은 빈 키에', Object.keys(m1.photos['이승엽']), ['']);
-eq('한 선수의 여러 장이 파일명 순',
+eq('한 선수의 여러 장은 번호 큰 것(새 사진)이 먼저',
   m1.photos['이승엽'][''].map((e) => e.f),
-  [encodeName('이승엽1') + '.webp', encodeName('이승엽2') + '.webp']);
+  [encodeName('이승엽2') + '.webp', encodeName('이승엽1') + '.webp']);
 eq('팀별로 나뉜다', Object.keys(m1.photos['최형우']).sort(), ['', '기아', '삼성']);
-eq('팀 안에서도 파일명 순',
+eq('팀 안에서도 번호 큰 것이 먼저',
   m1.photos['최형우']['삼성'].map((e) => e.f),
-  [encodeName('최형우_삼성1') + '.webp', encodeName('최형우_삼성2') + '.webp']);
+  [encodeName('최형우_삼성2') + '.webp', encodeName('최형우_삼성1') + '.webp']);
+eq('번호는 숫자로 견준다 — 10 이 2 보다 새것, 번호 없는 파일이 맨 뒤',
+  buildManifest([f('이승엽_삼성2'), f('이승엽_삼성'), f('이승엽_삼성10'), f('이승엽_삼성1')])
+    .photos['이승엽']['삼성'].map((e) => decodeName(e.f.replace('.webp', ''))),
+  ['이승엽_삼성10', '이승엽_삼성2', '이승엽_삼성1', '이승엽_삼성']);
+eq('번호가 같으면(확장자만 다른 중복) 예전처럼 파일명 순',
+  ['AC15C815D6381.webp', 'AC15C815D6381.png'].sort(newestFirst),
+  ['AC15C815D6381.png', 'AC15C815D6381.webp']);
 eq('항목은 파일명만 갖는다', Object.keys(m1.photos['김도영']['']?.[0] || {}), ['f']);
 eq('위치값 필드가 없다', m1.posByName, undefined);
 
@@ -64,12 +71,32 @@ function pick(byTeam, team) {
   return null;
 }
 const 최 = m1.photos['최형우'];
-eq('삼성 카드 → 삼성 사진', pick(최, '삼성')[0].f, encodeName('최형우_삼성1') + '.webp');
+eq('삼성 카드 → 삼성 사진 중 번호 큰 것', pick(최, '삼성')[0].f, encodeName('최형우_삼성2') + '.webp');
 eq('기아 카드 → 기아 사진', pick(최, '기아')[0].f, encodeName('최형우_기아') + '.webp');
 eq('그 외 팀 → 팀 무관 사진', pick(최, 'LG')[0].f, encodeName('최형우') + '.webp');
 eq('팀 정보가 없어도 팀 무관 사진', pick(최, '')[0].f, encodeName('최형우') + '.webp');
 eq('팀 사진만 있고 무관 사진이 없으면 그 팀만',
   pick(buildManifest([f('나성범_기아')]).photos['나성범'], 'LG'), null);
+
+console.log('\n[고른 사진] 지워졌으면 비워서 기본 사진으로 — 나머지는 그대로');
+{
+  const B = 'https://abc.supabase.co/storage/v1/object/public/player-photos/';
+  const u = (n, ext = '.webp') => B + encodeName(n) + ext;
+  const ix = photoIndex({ '이승엽': { '삼성': [u('이승엽_삼성2'), u('이승엽_삼성1')] }, '김도영': { '': [u('김도영1')] } });
+  eq('사진함 주소와 사진 3장을 모은다', [ix.base, ix.urls.size], [B, 3]);
+  eq('있는 사진은 그대로 — 기본이 아닌 1번을 골랐어도', alivePhoto(u('이승엽_삼성1'), ix), u('이승엽_삼성1'));
+  eq('주소 뒤에 ?가 붙어 있어도 그대로', alivePhoto(u('김도영1') + '?v=3', ix), u('김도영1') + '?v=3');
+  eq('지워진 옛 사진은 빈 값', alivePhoto(u('김도영1', '.png'), ix), '');
+  eq('지워진 다른 선수 사진도 빈 값', alivePhoto(u('폰세1', '.png'), ix), '');
+  eq('다른 곳의 주소는 그대로', alivePhoto('https://example.com/a.png', ix), 'https://example.com/a.png');
+  eq('다른 사진함(팀 로고)은 그대로',
+    alivePhoto('https://abc.supabase.co/storage/v1/object/public/team-logos/LG_1.png', ix),
+    'https://abc.supabase.co/storage/v1/object/public/team-logos/LG_1.png');
+  eq('직접 넣은 그림은 그대로', alivePhoto('data:image/png;base64,AAAA', ix), 'data:image/png;base64,AAAA');
+  eq('목록을 못 받았으면 그대로', alivePhoto(u('폰세1', '.png'), null), u('폰세1', '.png'));
+  eq('목록이 비어 있으면 그대로', alivePhoto(u('폰세1', '.png'), photoIndex({})), u('폰세1', '.png'));
+  eq('고른 사진이 없으면 빈 값', [alivePhoto('', ix), alivePhoto(undefined, ix), alivePhoto(null, ix), alivePhoto(3, ix)], ['', '', '', '']);
+}
 
 console.log('\n[사진 변환] 투명 배경을 지키고, 자르지 않는다');
 /* 위쪽에만 불투명한 사각형을 둔 2:3 이미지 — 배경을 딴 누끼 사진을 흉내낸다 */
