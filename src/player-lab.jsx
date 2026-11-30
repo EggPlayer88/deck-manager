@@ -1,16 +1,22 @@
 /* 🧑‍🔬 선수 연구소 — 덱 연구소 하위 탭 (2026-11-29 기획 · 11-30 사용자 확정)
    "어떤 선수카드가 가장 좋냐" — 키운 정도 · 팀 · 연도덱 같은 상황마다 포지션별로 줄 세워 한눈에.
    - 점수 = 라인업 화면의 선수 점수 눈금(타순 배율 전). 계산은 deck-manager.jsx 의 plabScore(덱 연구소 표준 점수와 같은 길):
-     강화 · 각성 최고 · 잠재력 1칸 SR+ 는 골글 · 국대 투수 0.1% · 시그 · 국대 타자 1% 까지(그 아래 SR) · 올스타는 A 까지 · 라이브는 최저 C(tools.potRule) · 세트덱 200 · 셋포 = in100 상위 덱이 가장 많이 고른 구간(TOTAL 이 대개 가장 높은 쪽) · 발사각 포함 ·
+     강화 · 각성 최고 · 잠재력 1칸 SR+ 는 골글 · 국대 투수 0.1% · 시그 · 국대 타자 1% 까지(그 아래 SR) · 올스타는 A 까지 · 라이브는 최저 C(deck-manager.jsx plabPotRule) · 세트덱 200 · 셋포 = in100 상위 덱이 가장 많이 고른 구간(TOTAL 이 대개 가장 높은 쪽) · 발사각 포함 ·
      타순 효과 · 타순 구간은 뺌(카드 자체 값)
    - 키운 정도 = 스킬 · 훈련 · 특훈이 그 분위일 때 — 상위 0.1%(고점판독기와 같음) · 1% · 10%(기본) · 30%.
      이름은 숫자 그대로 쓴다(11-30 사용자: '지금 제일 센 카드' 같은 말은 어색 — 빠른 단추도 뺌)
-   - 팀 무관 = 카드마다 자기 구단 덱에 넣었을 때(타팀 −3 없음). 팀을 고르면 그 덱 기준 — 타팀 시그 · 임팩 = FA, 국대 = WC,
+   - 전체(팀 무관) = 모든 구단 카드를 한 줄로 — 점수는 카드마다 자기 구단 덱에 넣었을 때(타팀 −3 없음, 11-30 사용자: '팀 무관(자기 구단 덱)' 이름이 이상).
+     팀을 고르면 그 덱 기준 — 타팀 시그 · 임팩 = FA, 국대 = WC,
      골글은 늘 선택 팀, 올스타는 그대로, 타팀 라이브는 넣을 수 없어 목록에서 빠진다
    - 연도덱 = 그 해 연도 구간을 켬(임팩트는 어느 연도든 받는다) · 같은 선수의 여러 카드는 모두 보인다
-   - 이 파일은 덱 연구소에서 이 탭을 열 때만 받는다(React.lazy). 계산 · 도감 · 사진은 tools 로 받는다 */
+   - 1 · 10 · 30% 의 스킬 조합 · 훈련 · 특훈은 player-lab-sets.js 의 대표 설정(11-30 사용자) — 화면에 보이는 설정 그대로 점수를 센다
+   - 이 파일은 연구소에서 이 탭을 열 때만 받는다(React.lazy). 계산 · 도감 · 사진은 tools 로 받는다 */
 import React from "react";
 import { Pill, Seg } from "./skill-ui.jsx";
+import { PLAB_SETS } from "./player-lab-sets.js";
+
+/* 상황 묶음 — 대표 설정 표를 늘 같이 넘긴다 */
+var mkCtx = function (tools, team, year, isBat) { return tools.ctx(team, year, isBat, PLAB_SETS); };
 
 var POS = [["ALL", "타자 전체"], ["C", "포수"], ["1B", "1루"], ["2B", "2루"], ["3B", "3루"], ["SS", "유격"], ["LF", "좌익"], ["CF", "중견"], ["RF", "우익"], ["DH", "지명"],
   ["선발", "선발"], ["중계", "중계"], ["마무리", "마무리"]];
@@ -38,7 +44,7 @@ function cardsOf(dex, pos) {
 function rankOf(tools, dv, pos, top, team, year) {
   var key = [dv, pos, top, team || "-", year || "-"].join("|");
   if (CACHE[key]) return CACHE[key];
-  var ctx = tools.ctx(team, year, isBatPos(pos));
+  var ctx = mkCtx(tools, team, year, isBatPos(pos));
   var list = [];
   cardsOf(tools.dex(), pos).forEach(function (r) {
     if (team && !tools.usable(r, team)) return;
@@ -81,10 +87,24 @@ function Move(p) {
   return <span title={p.tip} style={{ fontSize: 11.5, fontWeight: 800, fontFamily: "var(--m)", color: up ? "var(--vf-ok)" : "var(--vf-err)", whiteSpace: "nowrap" }}>{(up ? "▲" : "▼") + Math.abs(p.d)}</span>;
 }
 
-/* ── 카드 상세 — 키운 정도별 점수 · 순위, 점수 구성, 강해지는 조건 ── */
+/* ── 카드 상세 — 키운 정도 네 단계의 점수 · 순위 · 스킬 · 훈재분 · 잠재력, 지금 키운 정도의 설정(스킬 조합 · 훈련 배분 · 잠재력 등급), 강해지는 조건 ──
+   2026-11-30 사용자: "유저가 차별화해서 키울 수 있는 건 스킬 · 훈재분 · 잠재력 — 몇 점인지 한눈에 딱, 세부적으로 그 수치와 스킬 설정도.
+   시그 잠재력을 1% 까지 친다는 그런 내용은 없어도 될 듯" → 잠재력 규칙 줄은 뺐다(규칙은 맨 아래 설명 줄에만). 점수 나눔은 tools.parts(plabParts).
+   1 · 10 · 30% 는 대표 설정(player-lab-sets.js)의 스킬 조합 · 정수 배분을 그대로 보여 준다(같은 날 사용자) */
+var num = function (v) { return Math.abs(v - Math.round(v)) < 1e-9 ? String(Math.round(v)) : f1(v); };
+var sg = function (v) { return (v < 0 ? "−" : "+") + f1(Math.abs(v)); };
+/* 배분 글자 — 타자 파 · 정 · 선 · 인 / 투수는 게임 순서(속 · 변 · 구 · 제), 0 인 구속은 뺀다. v = [파, 정, 선, 인] · [변, 구, 제, 속] */
+function alloc(v, isBat) {
+  if (isBat) return ["파", "정", "선", "인"].map(function (k, i) { return k + " " + num(v[i] || 0); }).join(" · ");
+  return [[3, "속"], [0, "변"], [1, "구"], [2, "제"]].filter(function (q) { return q[0] !== 3 || v[3] > 0; }).map(function (q) { return q[1] + " " + num(v[q[0]] || 0); }).join(" · ");
+}
 function Detail(p) {
   var x = p.x, r = x.r, s = x.s, mob = p.mobile, tools = p.tools, isBat = r.role === "타자";
   var tops = TOPS.map(function (t) { var L = p.rankAt(t[0]); var i = L ? L.at[r.id] : undefined; return { t: t, row: i === undefined ? null : L.list[i] }; });
+  /* 네 단계 점수 나눔 — 카드 하나라 바로 센다 */
+  var parts = React.useMemo(function () { var c = mkCtx(tools, p.team, p.year, isBat); return TOPS.map(function (t) { return tools.parts ? tools.parts(r, t[0], c) : null; }); }, [r.id, p.team, p.year]);
+  var ci = 0; TOPS.forEach(function (t, i) { if (t[0] === p.top) ci = i; });
+  var cur = parts[ci];
   var hints = [];
   /* 키운 정도를 얼마나 타나 — 상위 0.1% ↔ 30% 차이를 이 포지션 위 50장 평균과 견줌 */
   var hi = tops[0].row, lo = tops[3].row;
@@ -95,13 +115,6 @@ function Detail(p) {
     hints.push((d > avg + 1.5 ? "📈 키운 정도를 많이 타요" : d < avg - 1.5 ? "🛡 키운 정도를 덜 타요" : "키운 정도에 따른 차이는 보통이에요")
       + " — 상위 0.1% ↔ 30% " + f1(d) + "점(이 포지션 위 50장 평균 " + f1(avg) + "점)");
   }
-  /* 잠재력 규칙 한 줄 — POTM 고정 · A 까지(올스타 · 라이브) · SR+ 를 치는 키운 정도(골글 · 시그 · 국대) */
-  var pr = tools.potRule ? tools.potRule(r) : {};
-  if (s.potm) hints.push("🎲 POTM " + r.cardType + " — 잠재력이 " + (s.potm === "olstar" ? (isBat ? "풀스윙 A · 클러치 SR+" : "장타억제 A · 침착 SR+") : "모두 A") + " 로 고정돼요");
-  else if (pr.cap === "A") hints.push("🎲 " + r.cardType + " 잠재력은 A 까지만 쳐요 — in100 덱에도 A 를 넘는 카드가 없어요");
-  else if (pr.cap) hints.push("🎲 " + r.cardType + " 잠재력은 최저 등급(" + pr.cap + ")으로 쳐요 — in100 덱의 " + r.cardType + "(POTM 아님)도 모두 최저예요");
-  else if (pr.srp !== undefined) hints.push("🎲 " + (r.cardType === "골든글러브" ? "골글" : r.cardType === "국가대표" ? "국대 " + (isBat ? "타자" : "투수") : r.cardType)
-    + " 잠재력 SR+ 는 " + (pr.srp === 0.1 ? "상위 0.1% 에서만" : "상위 " + pr.srp + "% 까지") + " 쳐요 — 그 아래는 SR");
   if (r.cardType === "임팩트") hints.push("📅 임팩트 — 어느 연도덱이든 연도 보너스를 받아요");
   else if (r.year && String(r.year) !== String(p.year || "")) {
     var Ly = p.rankAt(p.top, p.team, String(r.year)), j = Ly ? Ly.at[r.id] : undefined;
@@ -114,15 +127,22 @@ function Detail(p) {
     else if (r.cardType === "라이브") hints.push("🏟 라이브 — " + r.team + " 덱에만 넣을 수 있어요");
     else {
       var other = tools.teams.filter(function (t) { return tools.teamKey(t) !== tools.teamKey(r.team); })[0];
-      var so = tools.score(r, p.top, tools.ctx(other, p.year, isBat));
+      var so = tools.score(r, p.top, mkCtx(tools, other, p.year, isBat));
       if (so) hints.push("🏟 다른 구단 덱에 " + (r.cardType === "국가대표" ? "와일드카드" : "FA") + "로 넣으면 " + f1(so.total) + "점(−" + f1(Math.max(0, s.total - so.total)) + ")");
     }
   }
   var cell = { fontFamily: "var(--m)", fontSize: mob ? 12 : 13, textAlign: "center" };
-  var pg = s.potG ? s.potT + " " + s.potG : "";
-  var parts = isBat ? [["능력치", s.stat], ["스킬", s.skill], ["잠재력", s.pot, pg], ["발사각", s.la]] : [["능력치", s.stat], ["스킬", s.skill], ["잠재력", s.pot, pg]];
+  var lab = { fontSize: 11, color: "var(--td)" };
   var stl = isBat ? ["파", "정", "선", "인"] : ["속", "변", "구", "제"];
-  return (<div className="plab-detail" style={{ padding: mob ? "12px 10px" : "14px 16px 16px", background: "var(--inner)", borderBottom: "1px solid var(--bd)" }}>
+  /* 스킬 · 훈재분 · 잠재력 — 네 단계 한 줄씩(지금 단계는 강조) */
+  var grow = [["스킬", "skill", "스킬 세 칸 점수"], ["훈재분", "train", "훈련 재분배 — 포인트 × 능력치 가중치"], ["잠재력", "pot", "잠재력 두 칸 + 각성"]];
+  /* 스킬 세 칸 조합(이름 · 레벨 · 점수) — 대표 설정이 없는 카드만 점수 한 줄로 */
+  var skillTxt = !cur ? "" : cur.skills.length ? cur.skills.map(function (k) { return k.name + " Lv" + k.lv + " " + f1(k.pts); }).join(" · ")
+    : "세 칸 합 " + f1(cur.skill) + " — 스킬이 " + TOP_NAME[p.top] + " 로 나왔을 때 점수";
+  var trTip = "총 훈련 포인트에서 점수에 들어가는 칸만 적었어요 — 나머지는 " + (isBat ? "주루 · 수비" : "구속 · 지구력 · 수비");
+  var potTxt = !cur ? "" : cur.pots.map(function (q) { return (q.awk ? q.type + "(각성)" : q.type) + " " + (q.grade || "—") + " " + sg(q.pts); }).join(" · ") + (cur.potm ? " · POTM 고정" : "");
+  return (<div className="plab-detail" data-pot1={cur ? cur.pots[0].grade : ""} data-potm={cur ? cur.potm : ""} data-bat={isBat ? "1" : "0"}
+    style={{ padding: mob ? "12px 10px" : "14px 16px 16px", background: "var(--inner)", borderBottom: "1px solid var(--bd)" }}>
     <div style={{ display: "flex", gap: mob ? 12 : 18, alignItems: "flex-start" }}>
       <Thumb r={r} z={mob ? 64 : 92} tools={tools} />
       <div style={{ flex: 1, minWidth: 0, display: "grid", gap: 10 }}>
@@ -130,19 +150,31 @@ function Detail(p) {
           <span style={{ fontSize: mob ? 15 : 16, fontWeight: 900, color: "var(--t1)" }}>{r.name}</span><TypePill r={r} tools={tools} />
           <span style={{ fontSize: 12, color: "var(--t2)" }}>{[r.year, r.team, r.hand ? r.hand + (isBat ? "타" : "투") : "", r.stars ? "★" + r.stars : ""].filter(Boolean).join(" · ")}</span>
         </div>
-        <div style={{ display: "grid", gridTemplateColumns: (mob ? "52px" : "64px") + " repeat(4, minmax(0, 1fr))", gap: 4, alignItems: "center" }}>
-          <span style={{ fontSize: 11, color: "var(--td)" }}>{"상위"}</span>
+        <div className="plab-tiers" style={{ display: "grid", gridTemplateColumns: (mob ? "52px" : "64px") + " repeat(4, minmax(0, 1fr))", gap: 4, alignItems: "center" }}>
+          <span style={lab}>{"상위"}</span>
           {tops.map(function (o) { var on = o.t[0] === p.top; return <span key={"h" + o.t[0]} title={o.t[2]} style={{ fontSize: 11, fontWeight: 800, textAlign: "center", color: on ? "var(--acc)" : "var(--td)" }}>{o.t[3]}</span>; })}
-          <span style={{ fontSize: 11, color: "var(--td)" }}>{"점수"}</span>
+          <span style={lab}>{"점수"}</span>
           {tops.map(function (o) { var on = o.t[0] === p.top; return <span key={"s" + o.t[0]} style={Object.assign({}, cell, { fontWeight: on ? 800 : 600, color: on ? "var(--acc)" : "var(--t1)" })}>{o.row ? f1(o.row.s.total) : "…"}</span>; })}
-          <span style={{ fontSize: 11, color: "var(--td)" }}>{"순위"}</span>
+          <span style={lab}>{"순위"}</span>
           {tops.map(function (o) { var on = o.t[0] === p.top; return <span key={"r" + o.t[0]} style={Object.assign({}, cell, { color: on ? "var(--acc)" : "var(--t2)", fontSize: mob ? 11.5 : 12 })}>{o.row ? o.row.rank + "위" : "…"}</span>; })}
+          <span aria-hidden="true" style={{ gridColumn: "1 / -1", height: 1, background: "var(--bd)", margin: "3px 0" }} />
+          {grow.map(function (g) {
+            return [<span key={"l" + g[1]} title={g[2]} style={{ fontSize: 11.5, fontWeight: 800, color: "var(--t2)" }}>{g[0]}</span>].concat(parts.map(function (q, i) {
+              var on = i === ci;
+              return <span key={g[1] + i} className={"plab-g-" + g[1]} style={Object.assign({}, cell, { fontWeight: on ? 800 : 600, color: on ? "var(--acc)" : "var(--t1)" })}>{q ? sg(q[g[1]]) : "…"}</span>;
+            }));
+          })}
         </div>
-        <div style={{ fontSize: 12, color: "var(--t2)", lineHeight: 1.6 }}>
-          <b style={{ color: "var(--td)", marginRight: 8 }}>{"점수 구성(" + TOP_NAME[p.top] + ")"}</b>
-          {parts.map(function (q, i) { return <span key={q[0]} style={{ marginRight: 10, whiteSpace: "nowrap" }}>{q[0] + " "}<b style={{ color: "var(--t1)", fontFamily: "var(--m)" }}>{(i && q[1] > 0 ? "+" : "") + f1(q[1])}</b>{q[2] ? <span style={{ color: "var(--td)" }}>{"(" + q[2] + ")"}</span> : null}</span>; })}
-          <span style={{ whiteSpace: "nowrap", color: "var(--td)" }}>{"· " + stl.map(function (k, i) { return k + " " + Math.round(s.st[i] || 0); }).join(" ")}</span>
-        </div>
+        {cur && (<div className="plab-set" style={{ display: "grid", gridTemplateColumns: (mob ? "44px" : "54px") + " minmax(0, 1fr)", gap: "3px 10px", fontSize: 12, lineHeight: 1.55,
+          color: "var(--t2)", padding: mob ? "8px 9px" : "9px 12px", borderRadius: 8, background: "var(--card)", border: "1px solid var(--bd)" }}>
+          <span style={{ gridColumn: "1 / -1", fontSize: 11.5, color: "var(--td)" }}><b>{TOP_NAME[p.top] + " 설정"}</b>{ci > 0 ? " — 이 점수대의 대표 예시" : " — 고점판독기와 같음"}</span>
+          <span style={lab}>{"스킬"}</span><span className="plab-set-skill" style={{ color: "var(--t1)" }}>{skillTxt}</span>
+          <span style={lab}>{"훈재분"}</span><span className="plab-set-train" title={trTip} style={{ color: "var(--t1)" }}>{alloc(cur.tr, isBat)}</span>
+          <span style={lab}>{"잠재력"}</span><span className="plab-set-pot" style={{ color: "var(--t1)" }}>{potTxt}</span>
+          <span style={lab}>{"그 밖"}</span>
+          <span title="기본 능력치 = 카드 능력치 · 강화 · 세트덱 · 팀 버프(좌타 감점 등 포함) 몫">{"기본 능력치 " + f1(cur.base) + " · 특훈 " + sg(cur.spec) + "(" + alloc(cur.sp, isBat) + ")" + (isBat ? " · 발사각 " + sg(cur.la) : "")}</span>
+          <span style={lab}>{"최종"}</span><span>{stl.map(function (k, i) { return k + " " + Math.round(cur.st[i] || 0); }).join(" · ")}</span>
+        </div>)}
         {hints.length > 0 && <div style={{ display: "grid", gap: 3, fontSize: 12, color: "var(--t2)", lineHeight: 1.55 }}>{hints.map(function (h) { return <div key={h}>{h}</div>; })}</div>}
         {p.onPlace && <div><button type="button" onClick={function () { p.onPlace(r); }} style={{ padding: "6px 12px", fontSize: 12, fontWeight: 800, borderRadius: 8, cursor: "pointer",
           border: "1px solid var(--acc)", background: "var(--ta)", color: "var(--acc)" }}>{"🏟 덱 연구소에 넣기"}</button></div>}
@@ -167,7 +199,7 @@ export default function PlayerLabPage(p) {
   var isGeneral = top === 10 && !team && !year;
   var base = React.useMemo(function () { return isGeneral ? rankOf(tools, dv, pos, 0.1, "", "") : rankOf(tools, dv, pos, 10, "", ""); }, [dv, pos, isGeneral]);
   var baseName = isGeneral ? "상위 0.1%" : "기본(상위 10%)";
-  var baseLong = isGeneral ? "상위 0.1%" : "기본(상위 10% · 팀 무관 · 연도덱 없음)";
+  var baseLong = isGeneral ? "상위 0.1%" : "기본(상위 10% · 전체 · 연도덱 없음)";
   var teamOpts = myTeam && tools.teams.indexOf(myTeam) >= 0 ? [myTeam].concat(tools.teams.filter(function (t) { return t !== myTeam; })) : tools.teams;
   var use = React.useMemo(function () { return usageOf(tools, team); }, [team]);
   var own = React.useMemo(function () { var o = {}; (p.players || []).forEach(function (x) { if (x && x.dbId) o[tools.canon(x.dbId)] = 1; }); return o; }, [p.players]);
@@ -228,13 +260,13 @@ export default function PlayerLabPage(p) {
         {POS.map(function (x) { return <option key={x[0]} value={x[0]}>{POS_NAME[x[0]]}</option>; })}
       </select>
       <select aria-label="팀" value={team} onChange={function (e) { set({ team: e.target.value }); }} style={Object.assign({}, sel, { flex: "1 1 0", minWidth: 0 })}>
-        <option value="">{"팀 무관"}</option>{teamOpts.map(function (t) { return <option key={t} value={t}>{t + " 덱" + (t === myTeam ? " (내 덱)" : "")}</option>; })}
+        <option value="">{"전체(팀 무관)"}</option>{teamOpts.map(function (t) { return <option key={t} value={t}>{t + " 덱" + (t === myTeam ? " (내 덱)" : "")}</option>; })}
       </select>
     </div>) : (<Seg label="포지션" small value={pos} onChange={function (v) { set({ pos: v, year: "" }); }} items={POS.map(function (x) { return [x[0], x[1], POS_NAME[x[0]]]; })} />)}
     <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginTop: 8 }}>
       <Seg label="키운 정도" small={mob} grow={mob} style={mob ? { width: "100%" } : null} value={top} onChange={function (v) { set({ top: v }); }} items={TOPS} />
       {!mob && (<select aria-label="팀" value={team} onChange={function (e) { set({ team: e.target.value }); }} style={sel}>
-        <option value="">{"팀 무관(자기 구단 덱)"}</option>{teamOpts.map(function (t) { return <option key={t} value={t}>{t + " 덱" + (t === myTeam ? " (내 덱)" : "")}</option>; })}
+        <option value="">{"전체(팀 무관)"}</option>{teamOpts.map(function (t) { return <option key={t} value={t}>{t + " 덱" + (t === myTeam ? " (내 덱)" : "")}</option>; })}
       </select>)}
       <select aria-label="연도덱" value={year} onChange={function (e) { set({ year: e.target.value }); }} style={Object.assign({}, sel, mob ? { flex: "1 1 0", minWidth: 0 } : {}, year ? { borderColor: "var(--acc)", color: "var(--acc)" } : {})}>
         <option value="">{"연도덱 없음"}</option>{years.map(function (y) { return <option key={y} value={y}>{y + " 연도덱"}</option>; })}
@@ -340,7 +372,8 @@ export default function PlayerLabPage(p) {
       {"· 기준: 강화 · 각성 최고 · 세트덱 200 · 셋포는 in100 상위 덱이 가장 많이 고른 구간(덱 연구소 표준과 같음) · 발사각 보너스 포함 · 타순 효과는 빼고 카드 자체 값"}<br />
       {"· 키운 정도 = 스킬 · 훈련 · 특훈이 상위 n% 일 때(상위 0.1% = 고점판독기)"}<br />
       {"· 잠재력 1칸 — 골글 · 국대 투수는 상위 0.1% 에서만 SR+, 시그 · 국대 타자는 상위 1% 까지 SR+(그 아래 SR) · 올스타는 A 까지 · 라이브는 최저(C) · 임팩트는 늘 SR+ · POTM 라이브 · 올스타는 고정 등급"}<br />
-      {"· 팀 무관 = 카드마다 자기 구단 덱에 넣었을 때 · 랭커 사용 = in100 상위 덱(" + tools.usageAt + " 기준)"}
+      {"· 전체(팀 무관) = 모든 구단 카드를 한 줄로 — 점수는 카드마다 원래 구단 덱에 넣은 것으로 셈(타팀 FA · 와일드카드 감점 없음) · 랭커 사용 = in100 상위 덱(" + tools.usageAt + " 기준)"}<br />
+      {"· 펼치면 키운 정도 네 단계의 스킬 · 훈재분 · 잠재력 점수와 지금 단계의 설정(이 설정 그대로 점수를 셈) — 0.1% 는 고점판독기와 같고, 1 · 10 · 30% 는 그 점수대의 대표 예시: 스킬은 손 · 보직 대표 스킬과 랭커가 많이 쓰는 스킬(타순 스킬은 뺌), 훈재분 · 특훈은 그 점수에서 보통 나오는 배분(평균에 가장 가까운 정수)"}
     </div>
   </div>);
 }

@@ -3638,37 +3638,100 @@ function plabSlotOf(row) {
   return row.role === "타자" ? (BAT_SLOTS.indexOf(row.subPosition) >= 0 ? row.subPosition : "DH") : row.position === "선발" ? "SP1" : row.position === "마무리" ? "CP" : "RP1";
 }
 /* 한 상황의 계산 묶음 — 팀마다 세트덱 상태 하나 · 고점 덧칠은 묶음 안에서 같이 쓴다(labStdPl 의 ov) */
-function plabCtx(team, year, isBat) {
+function plabCtx(team, year, isBat, sets) {
   var y = year ? String(year) : "";
-  return { fixed: teamKey(team || ""), choice: y ? labStdSdYear(isBat ? y : "", isBat ? "" : y) : LAB_STD_SD, sds: {}, ov: {} };
+  return { fixed: teamKey(team || ""), choice: y ? labStdSdYear(isBat ? y : "", isBat ? "" : y) : LAB_STD_SD, sds: {}, ov: {}, sets: sets || null };
+}
+/* 상위 1 · 10 · 30% 의 대표 설정 — sets = src/player-lab-sets.js(선수 연구소 화면이 넘겨 준다). 스킬 세 칸 · 훈련 · 특훈을 실제로 달 수 있는 값으로 바꾼다.
+   labPl 은 스킬을 점수로만(labSkillScore), 훈련 · 특훈은 0.1% 배분을 비율로 줄인 소수로 주기 때문이다
+   (2026-11-30 사용자: "1 · 10 · 30% 에도 적절한 스킬조합을 — 손잡이 · 포지션 · 역할 고려, 타순 받는 스킬은 빼고 근사값 · 훈재분도 배분에 맞는 값을 딱").
+   바꿀 칸만 돌려준다. 표에 없는 묶음, 스킬표에 없는 이름(관리자가 바꾼 스킬), 구버전(v10)은 labPl 값 그대로 */
+function plabSet(pl, top, sets) {
+  var i = [1, 10, 30].indexOf(top);
+  if (!sets || i < 0 || SCORE_VER === "v10") return null;
+  var isBat = pl.role === "타자", cat = labCat(pl), ct = pl.cardType, o = {};
+  var sct = ct === "시즌" ? "시그니처" : cardLvType(pl);   /* labPl 과 같은 규칙 */
+  var hand = isBat ? (pl.hand === "좌" || pl.hand === "양" ? pl.hand : "우") : (pl.hand === "좌" ? "좌" : "우");
+  var sk = (sets.skills[[cat, sct, hand].join("|")] || [])[i], lv = SKILL_DIST_LV[sct];
+  if (sk && lv && sk.every(function (n, k) { return getSkillScore(n, lv[k], cat) > 0; })) {
+    o.sLvManual = true; o.labSkillScore = null;
+    sk.forEach(function (n, k) { o["skill" + (k + 1)] = n; o["s" + (k + 1) + "Lv"] = lv[k]; });
+  }
+  var put = function (v, f) { if (v) f.forEach(function (name, k) { o[name] = v[k] || 0; }); };
+  put((sets.train[(isBat ? "bat" : pitDistRole(pl)) + "_" + ct] || [])[i], isBat ? ["trainP", "trainA", "trainE", "trainN"] : ["trainC", "trainS", "trainCtl"]);
+  put((sets.spec[specDistKey(pl, isBat).slice(5)] || [])[i], isBat ? ["specPower", "specAccuracy", "specEye", "specPatience"] : ["specChange", "specStuff", "specControl"]);
+  return o;
 }
 /* 팀 덱에 넣을 수 있는 카드인가 — 자팀 · 골글 · 올스타 · FA(임팩 · 시그) · WC(국대)는 되고 타팀 라이브는 안 된다(labLimits 와 같은 규칙) */
 function plabUsable(row, team) {
   if (!team || !isOtherTeam(row, team) || row.cardType === "골든글러브" || row.cardType === "올스타") return true;
   return !!(FA_CARDS[row.cardType] || WILDCARD_CARDS[row.cardType]);
 }
-/* 점수 = { total(라인업 선수 점수 눈금) · stat(능력치 · 세트덱 · 팀 버프 몫) · skill · pot(잠재력 · 각성) · la(발사각) · st(최종 능력치 네 칸) ·
-   potG · potT(잠재력 1칸 등급 · 종류 — 상세 표시용) · potm(POTM 고정 'live' · 'olstar', 아니면 '') } */
-function plabScore(row, top, ctx) {
+/* 한 상황의 카드 사본과 계산 — 키운 정도(0.1% = labStdPl, 그 밖 = labPl + 대표 설정 plabSet) · 발사각 · 이 탭의 잠재력 1칸 규칙까지 넣는다.
+   plabScore(목록) · plabParts(펼침)가 같이 쓴다. cat = 스킬 · 잠재력 표 이름(타자 · 선발 · 중계 · 마무리) */
+function plabBuild(row, top, ctx) {
   if (!row) return null;
   var team = ctx.fixed || teamKey(row.team) || "";
   var sd = ctx.sds[team] || (ctx.sds[team] = labSdState(team, ctx.choice));
   var slot = plabSlotOf(row);
   var pl = !(top > 0.1) ? labStdPl(row, team, { sd: sd, ov: ctx.ov }) : labPl(deckPl(labCard(row, team), sd), slot, top);
   if (!pl) return null;
-  pl = Object.assign({}, pl, { launchAngle: row.launchAngle || 0 });
+  pl = Object.assign({}, pl, { launchAngle: row.launchAngle || 0 }, plabSet(pl, top, ctx.sets));
   var rule = plabPotRule(row);
   if (!pl.potmPot && rule.cap && POT_GRADES.indexOf(pl.pot1) > POT_GRADES.indexOf(rule.cap)) pl.pot1 = rule.cap;
   else if (!pl.potmPot && rule.srp !== undefined && top > rule.srp && pl.pot1 === "SR+") pl.pot1 = "SR";
   var isBat = pl.role === "타자";
   var sdB = calcSDBonus(pl, slot, sd, LAB_SET_POINT, -1);
   var r = isBat ? calcBat(pl, lineupLu(pl), sdB) : calcPit(pl, lineupLu(pl), sdB);
-  var pt = isBat ? undefined : (pl.position === "선발" ? "선발" : pl.position === "마무리" ? "마무리" : "중계");
+  return { pl: pl, sdB: sdB, r: r, isBat: isBat, cat: isBat ? "타자" : (pl.position === "선발" ? "선발" : pl.position === "마무리" ? "마무리" : "중계") };
+}
+/* 점수 = { total(라인업 선수 점수 눈금) · stat(능력치 · 세트덱 · 팀 버프 몫) · skill · pot(잠재력 · 각성) · la(발사각) · st(최종 능력치 네 칸) ·
+   potG · potT(잠재력 1칸 등급 · 종류 — 상세 표시용) · potm(POTM 고정 'live' · 'olstar', 아니면 '') } */
+function plabScore(row, top, ctx) {
+  var b = plabBuild(row, top, ctx);
+  if (!b) return null;
+  var pl = b.pl, r = b.r, isBat = b.isBat, pt = isBat ? undefined : b.cat;
   var pot = getPotScoreByType(pl.pot1, pl.potType1 || (isBat ? "풀스윙" : "장타억제"), SKILL_DATA, pt)
           + getPotScoreByType(pl.pot2, pl.potType2 || (isBat ? "클러치" : "침착"), SKILL_DATA, pt) + awakenScore(pl);
   var la = isBat ? (r.laGain || 0) : 0;
   return { total: r.total, skill: r.skillScore, pot: Math.round(pot * 100) / 100, la: la, potG: pl.pot1 || "", potT: pl.potType1 || (isBat ? "풀스윙" : "장타억제"), potm: pl.potmPot || "",
     stat: Math.round((r.total - r.skillScore - pot - la) * 100) / 100,
+    st: isBat ? [r.power, r.accuracy, r.eye, r.patience] : [r.speed, r.change, r.stuff, r.control] };
+}
+/* 펼친 카드의 점수 나눔 (2026-11-30 사용자: "유저가 차별화해 키울 수 있는 건 스킬 · 훈재분 · 잠재력 — 몇 점인지 한눈에, 세부 수치와 스킬 설정도") —
+   total = base(카드 능력치 · 강화 · 세트덱 · 팀 버프 · 좌타 감점 등 나머지) + train(훈재분) + spec(특훈) + skill + pot(잠재력 · 각성) + la(발사각).
+   훈재분 · 특훈 = 포인트 × 능력치 가중치(calcBat · calcPit 와 같은 가중치 — 총점에 그대로 더해진다), 발사각은 훈련까지 넣은 파워로 센 값이다.
+   스킬 조합(이름 · 레벨 · 점수) · 훈련 · 특훈 배분은 0.1% = 고점판독기, 1 · 10 · 30% = 대표 설정(plabSet) 그대로라 점수와 정확히 맞는다.
+   대표 설정이 없으면(표에 없는 묶음 등) labPl 값 — 스킬은 점수만(skills 빈 목록), 훈련 · 특훈은 0.1% 배분을 비율로 줄인 소수.
+   tr · sp = [파, 정, 선, 인] / 투수 [변, 구, 제, 속] · pots = [{ type, grade, pts, awk }] (1칸 · 2칸 · 각성) */
+function plabParts(row, top, ctx) {
+  var b = plabBuild(row, top, ctx);
+  if (!b) return null;
+  var pl = b.pl, r = b.r, isBat = b.isBat, cat = b.cat, pt = isBat ? undefined : cat;
+  var r2 = function (v) { return Math.round(v * 100) / 100; };
+  var w = isBat ? getW() : getPW(cat);
+  var wt = isBat ? [w.p, w.a, w.e, w.n || 0] : [w.c, w.s, w.ctl, w.vel || 0];
+  var tr = (isBat ? [pl.trainP, pl.trainA, pl.trainE, pl.trainN] : [pl.trainC, pl.trainS, pl.trainCtl, pl.trainVel]).map(function (v) { return v || 0; });
+  var sp = (isBat ? [pl.specPower, pl.specAccuracy, pl.specEye, pl.specPatience] : [pl.specChange, pl.specStuff, pl.specControl, pl.specVel]).map(function (v) { return v || 0; });
+  var dot = function (v) { var t = 0; for (var i = 0; i < 4; i++) t += v[i] * wt[i]; return r2(t); };
+  var skills = [];
+  if (pl.labSkillScore === undefined || pl.labSkillScore === null) {
+    var mn = isLvManual(pl), pts = (b.sdB && b.sdB.ptSkills) || [];
+    for (var k = 1; k <= 3; k++) {
+      var nm = pl["skill" + k]; if (!nm) continue;
+      var lv = effSkillLv(nm, pl["s" + k + "Lv"], mn, cardLvType(pl), k, cat, pts);
+      skills.push({ name: nm, lv: lv, pts: r2(getSkillScore(nm, lv, cat)) });
+    }
+  }
+  var pots = [[pl.potType1 || (isBat ? "풀스윙" : "장타억제"), pl.pot1], [pl.potType2 || (isBat ? "클러치" : "침착"), pl.pot2]].map(function (q) {
+    return { type: q[0], grade: q[1] || "", pts: r2(getPotScoreByType(q[1], q[0], SKILL_DATA, pt)), awk: false };
+  });
+  var aw = awakenScore(pl);
+  if (aw || (pl.pot3 && pl.potType3 && !NO_AWAKEN_CARDS[pl.cardType])) pots.push({ type: pl.potType3 || "", grade: pl.pot3 || "", pts: r2(aw), awk: true });
+  var pot = r2(pots.reduce(function (t, q) { return t + q.pts; }, 0));
+  var train = dot(tr), spec = dot(sp), la = isBat ? r2(r.laGain || 0) : 0, skill = r.skillScore;
+  return { total: r.total, base: r2(r.total - skill - train - spec - pot - la), train: train, spec: spec, skill: skill, pot: pot, la: la,
+    tr: tr, sp: sp, skills: skills, pots: pots, potm: pl.potmPot || "",
     st: isBat ? [r.power, r.accuracy, r.eye, r.patience] : [r.speed, r.change, r.stuff, r.control] };
 }
 /* 덱 연구소에 넣을 자리 — 타자는 카드 포지션, 선발 · 중계는 빈 칸 먼저(없으면 첫 칸), 마무리는 CP */
@@ -3679,4 +3742,4 @@ function plabLabSlot(row, slots) {
   for (var i = 0; i < g.length; i++) if (!slots[g[i]]) return g[i];
   return g[0];
 }
-export { PLAB_TOPS, PLAB_SRP_TOP, PLAB_POT_CAP, plabPotRule, plabSlotOf, plabCtx, plabUsable, plabScore, plabLabSlot };
+export { PLAB_TOPS, PLAB_SRP_TOP, PLAB_POT_CAP, plabPotRule, plabSlotOf, plabCtx, plabSet, plabUsable, plabBuild, plabScore, plabParts, plabLabSlot };

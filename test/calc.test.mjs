@@ -21,7 +21,9 @@ import {
   lineupLu, lineupOpts, lineupBat, lineupPit, calcLineupTotal, BAT_SLOTS, SP_SLOTS, RP_SLOTS, CP_MULT,
 } from './calc-extract.mjs';
 import { POS_TRAIN } from './calc-extract.mjs';
-import { PLAB_TOPS, PLAB_SRP_TOP, PLAB_POT_CAP, plabPotRule, plabSlotOf, plabCtx, plabUsable, plabScore } from './calc-extract.mjs';
+import { PLAB_TOPS, PLAB_SRP_TOP, PLAB_POT_CAP, plabPotRule, plabSlotOf, plabCtx, plabUsable, plabScore, plabParts, PEAK_TRAIN as PL_PEAK_TRAIN, getPW as PL_getPW } from './calc-extract.mjs';
+import { plabSet, PEAK_SKILLS as PS_PEAK, PEAK_SPEC as PS_SPEC, TRAIN_POINTS as PS_TP, skillPickable as PS_pick, skillAllowedAt as PS_at, variantAllowed as PS_var, isNatOnlySkill as PS_nat } from './calc-extract.mjs';
+import { PLAB_SETS } from '../src/player-lab-sets.js';
 import { LEADER_TABLE as L_TABLE, LEADER_STEPS as L_STEPS, LEADER_SELF_BONUS as L_SELF, leaderGains as L_gains, leaderLv as L_lv, computeLineupSetDeck as L_csd, calcSDBonus as L_sdb, calcPit as L_pit, lineupLu as L_lu, velCounts as L_vc, rankTrainMissing as L_rtm } from './calc-extract.mjs';
 import { LEADER_MAX_LV as L_MAX } from './calc-extract.mjs';
 import { velWeighted as V_velWeighted, velMissing as V_velMissing, getPW as V_getPW, getEnhVal as V_getEnhVal, calcSDBonus as V_calcSDBonus, calcPit as V_calcPit, pitStatScore as V_pitStatScore, CATCH_LEAD_PIT as V_CATCH, v11EditCopy as V_v11EditCopy, applyV11 as V_applyV11, v11WeightsOk as V_v11WeightsOk, rankTrainMissing as V_rankTrainMissing, lineupLu as V_lineupLu, __setSeed as V_setSeed, mergePl as V_mergePl, peakPl as V_peakPl, LAB_STD_FIELDS as V_LAB_STD_FIELDS } from './calc-extract.mjs';
@@ -4560,7 +4562,115 @@ console.log('\n[선수 연구소] 잠재력 1칸 규칙 — 골글 · 국대 투
   const fa = S(bat({ cardType: '시그니처' }), 10, '삼성'), own = S(bat({ cardType: '시그니처' }), 10);
   eq('타팀 덱(FA)이면 점수가 달라진다(시그)', fa.total !== own.total ? 1 : 0, 1);
   eq('잠재력 규칙은 팀과 상관없다(시그 10% SR)', fa.potG === 'SR' && own.potG === 'SR' ? 1 : 0, 1);
+  /* 펼침 점수 나눔(plabParts, 2026-11-30 사용자 "스킬 · 훈재분 · 잠재력이 몇 점인지 한눈에") —
+     total = 기본 + 훈재분 + 특훈 + 스킬 + 잠재력 + 발사각 · 훈재분 = 포인트 × 가중치 · 스킬 조합은 0.1% 만 */
+  const P = (row, top, team) => plabParts(row, top, plabCtx(team || '', '', row.role === '타자'));
+  const wB = getW(), wR = PL_getPW('중계');
+  [[bat(), '골글 타자'], [bat({ cardType: '시그니처' }), '시그 타자'], [pit(), '골글 중계'], [pit({ position: '선발', cardType: '시그니처' }), '시그 선발'],
+   [bat({ cardType: '올스타', year: '2026' }), '올스타 타자'], [pit({ cardType: '라이브', year: '2026' }), '라이브 중계']].forEach(([row, n]) => {
+    PLAB_TOPS.forEach((tp) => {
+      const q = P(row, tp), s0 = S(row, tp);
+      eq(n + ' ' + tp + '% — 나눔 합 = total(목록 점수와 같음)', Math.abs((q.base + q.train + q.spec + q.skill + q.pot + q.la) - q.total) < 0.02 && q.total === s0.total ? 1 : 0, 1);
+      eq(n + ' ' + tp + '% — 스킬 · 잠재력 몫은 목록 점수와 같다', q.skill === s0.skill && Math.abs(q.pot - s0.pot) < 0.02 && q.pots[0].grade === s0.potG ? 1 : 0, 1);
+    });
+  });
+  const g01 = P(bat(), 0.1), g10 = P(bat(), 10), tB = PL_PEAK_TRAIN['bat_골든글러브'];
+  eq('골글 타자 0.1% 훈재분 = 고점판독기 배분 ' + tB.join('/'), g01.tr.join('/') === tB.join('/') ? 1 : 0, 1);
+  eq('훈재분 몫 = 포인트 × 가중치(파 · 정 · 선 · 인)', g01.train, Math.round((tB[0] * wB.p + tB[1] * wB.a + tB[2] * wB.e + tB[3] * (wB.n || 0)) * 100) / 100, 1e-9);
+  eq('0.1% 는 스킬 세 칸 조합(이름 · 레벨 · 점수)', g01.skills.length === 3 && g01.skills.every((k) => k.name && k.lv > 0) ? 1 : 0, 1);
+  eq('0.1% 스킬 세 칸 점수 합 = 스킬 몫', g01.skills.reduce((a, k) => a + k.pts, 0), g01.skill, 0.02);
+  eq('10% 는 조합 없이 점수만', g10.skills.length === 0 && g10.skill > 0 && g10.skill < g01.skill ? 1 : 0, 1);
+  eq('10% 훈재분은 0.1% 배분을 같은 비율로 줄인 값', g10.tr.every((v, i) => !tB[i] || Math.abs(v / tB[i] - g10.tr[0] / tB[0]) < 0.01) && g10.tr[0] < tB[0] ? 1 : 0, 1);
+  eq('10% 훈재분 몫 < 0.1%', g10.train < g01.train ? 1 : 0, 1);
+  eq('키운 정도가 달라도 기본 능력치는 같다(골글 타자)', Math.abs(g01.base - g10.base) < 0.05 ? 1 : 0, 1);
+  const rp = P(pit(), 0.1), tR = PL_PEAK_TRAIN['rp_골든글러브'];
+  eq('골글 중계 0.1% 훈재분 = 고점판독기 배분 [변 · 구 · 제]', rp.tr.slice(0, 3).join('/') === tR.slice(0, 3).join('/') ? 1 : 0, 1);
+  eq('투수 훈재분 몫 = 포인트 × 중계 가중치', rp.train, Math.round((tR[0] * wR.c + tR[1] * wR.s + tR[2] * wR.ctl + (rp.tr[3] || 0) * (wR.vel || 0)) * 100) / 100, 1e-9);
+  eq('투수는 발사각 몫 0', rp.la, 0);
+  const lvP = P(pit({ cardType: '라이브', year: '2026' }), 10);
+  eq('라이브는 각성 칸 없음 · 1칸 C −5', lvP.pots.length === 2 && lvP.pots[0].grade === 'C' && lvP.pots[0].pts === -5 ? 1 : 0, 1);
+  eq('골글 타자는 각성 칸까지 세 칸(각성 A 7.1)', g10.pots.length === 3 && g10.pots[2].awk && g10.pots[2].pts === 7.1 ? 1 : 0, 1);
   __setScoreVer('v10');
+}
+
+console.log('\n[선수 연구소] 1 · 10 · 30% 대표 설정(src/player-lab-sets.js) — 실제로 달 수 있는 스킬 · 타순 스킬 없음 · 목표 점수에 가까움 · 훈련 총 포인트 (2026-11-30 사용자)');
+{
+  __setScoreVer('v11');
+  const LV = { '골든글러브': [6, 6, 6], '라이브': [7, 7, 7], '올스타': [8, 7, 7], '올스타25': [7, 6, 6], '시그니처': [6, 5, 5], '국가대표': [6, 5, 5], '임팩트': [6, 5, 5] };
+  const FIX = { '임팩트': 1, '올스타': 1, '올스타25': 1 }, T3 = [1, 10, 30], bn = skillBaseName, mj = SKILLS_V11._major;
+  const ORD = new Set([...Object.keys(ORDER_SKILLS).map(bn), '테이블세터']);
+  const c = { groups: 0, cant: [], dup: [], first: [], order: [], far: [], sig: [], desc: [] }; let worst = 0;
+  for (const cat of ['타자', '선발', '중계', '마무리']) for (const ct of Object.keys(LV)) for (const hand of cat === '타자' ? ['우', '좌', '양'] : ['우', '좌']) {
+    const key = [cat, ct, hand].join('|'), dk = skillDistKey(cat, ct, hand, false), rows = PLAB_SETS.skills[key]; if (!rows || rows.length !== 3) continue;
+    c.groups++;
+    const pts = (names) => names.map((n, k) => getSkillScore(n, LV[ct][k], cat, true)), sum = (v) => v.reduce((x, y) => x + y, 0);
+    const tot = [sum(pts(PS_PEAK[dk])), ...rows.map((r) => sum(pts(r)))];
+    if (!tot.every((v, i) => !i || v < tot[i - 1])) c.desc.push(key);
+    rows.forEach((names, i) => {
+      const w = key + ' ' + T3[i] + '%';
+      if (names.length !== 3 || !names.every((n) => Array.isArray(SKILLS_V11[cat][n]) && PS_pick(n, cat) && (ct === '국가대표' || !PS_nat(n, cat)) && PS_at(n, cat, false) && PS_var(n, { hand, cardType: ct, cat }))) c.cant.push(w + ' ' + names);
+      if (new Set(names.map(bn)).size !== 3) c.dup.push(w);
+      if (!mj[cat][names[0]]) c.first.push(w);
+      if (names.some((n) => ORD.has(bn(n)))) c.order.push(w);
+      if ((FIX[ct] || T3[i] === 1) && names[0] !== PS_PEAK[dk][0]) c.sig.push(w);
+      const p = pts(names), gap = (FIX[ct] ? p[1] + p[2] : sum(p)) - distValueAt(PREBUILT_SKILL_DIST[dk], T3[i]);
+      worst = Math.max(worst, Math.abs(gap)); if (Math.abs(gap) > 0.4) c.far.push(w + ' ' + gap.toFixed(2));
+    });
+  }
+  const none = (label, arr) => { eq(label, arr.length, 0); if (arr.length) console.log('       ' + arr.slice(0, 5).join(' / ')); };
+  eq('스킬 조합 63묶음(보직 · 카드 종류 · 손) × 3단계', c.groups, 63);
+  none('모두 그 카드가 실제로 달 수 있는 스킬(보직 · 손 · 카드 종류 변형)', c.cant);
+  none('한 카드에 같은 스킬이 두 번 없음', c.dup);
+  none('1옵션은 늘 메이저', c.first);
+  none('타순에 따라 달라지는 스킬(타순 스킬 8종 · 테이블세터) 없음', c.order);
+  none('1% 와 임팩트 · 올스타는 1옵션이 0.1% 와 같은 손 · 보직 대표 스킬', c.sig);
+  none('점수가 스킬 분포의 그 분위와 0.4점 안', c.far);
+  none('스킬 점수는 0.1% > 1% > 10% > 30%', c.desc);
+  console.log('       스킬 목표와 가장 큰 차이 ' + worst.toFixed(2));
+  /* 훈재분 · 특훈 — 정수, 총 포인트 안, 그 분위 점수와 가까움 */
+  const wts = { bat: [getW().p, getW().a, getW().e, getW().n || 0], pit: ['c', 's', 'ctl'].map((k) => PL_getPW('선발')[k]), rp: ['c', 's', 'ctl'].map((k) => PL_getPW('중계')[k]) };
+  const dot = (v, w) => v.reduce((s, x, i) => s + x * w[i], 0), tr = { bad: [], far: [], desc: [], n: 0 }, sp = { bad: [], far: [], n: 0 }; let wt = 0, ws = 0;
+  for (const role of ['bat', 'pit', 'rp']) for (const ct of Object.keys(PS_TP)) {
+    const k = role + '_' + ct, rows = PLAB_SETS.train[k]; if (!rows) continue; tr.n++;
+    const len = role === 'bat' ? 4 : 3, sc = [dot(PL_PEAK_TRAIN[k].slice(0, len), wts[role]), ...rows.map((v) => dot(v, wts[role]))];
+    if (!sc.every((v, i) => !i || v < sc[i - 1])) tr.desc.push(k);
+    rows.forEach((v, i) => { const g = sc[i + 1] - distValueAt(PREBUILT_DIST['train_' + k], T3[i]); wt = Math.max(wt, Math.abs(g));
+      if (v.length !== len || !v.every((x) => Number.isInteger(x) && x >= 0) || v.reduce((x, y) => x + y, 0) > PS_TP[ct]) tr.bad.push(k + ' ' + T3[i]); if (Math.abs(g) > 0.2) tr.far.push(k + ' ' + T3[i] + ' ' + g.toFixed(2)); });
+  }
+  for (const k of Object.keys(PS_SPEC)) { const rows = PLAB_SETS.spec[k], role = k.split('_')[0]; if (!rows) continue; sp.n++;
+    rows.forEach((v, i) => { const g = dot(v, wts[role]) - distValueAt(PREBUILT_DIST['spec_' + k], T3[i]); ws = Math.max(ws, Math.abs(g));
+      if (v.length !== (role === 'bat' ? 4 : 3) || !v.every((x) => Number.isInteger(x) && x >= 0 && x <= 15)) sp.bad.push(k + ' ' + T3[i]); if (Math.abs(g) > 0.2) sp.far.push(k + ' ' + T3[i] + ' ' + g.toFixed(2)); }); }
+  eq('훈재분 18묶음(타자 · 선발 · 불펜 × 카드 6종)', tr.n, 18); eq('특훈 묶음은 고점 표(PEAK_SPEC)와 같다', sp.n, Object.keys(PS_SPEC).length);
+  none('훈재분은 정수 · 총 포인트(골글 75 …) 안', tr.bad); none('훈재분 점수가 그 분위와 0.2점 안', tr.far); none('훈재분 점수는 0.1% > 1% > 10% > 30%', tr.desc);
+  none('특훈은 정수 · 칸마다 15 이하', sp.bad); none('특훈 점수가 그 분위와 0.2점 안', sp.far);
+  console.log('       훈재분 · 특훈 목표와 가장 큰 차이 ' + wt.toFixed(2) + ' · ' + ws.toFixed(2));
+  /* 펼침 점수 나눔 — 보이는 설정 그대로 점수를 센다 */
+  const bat = (o) => Object.assign({ id: 'plb', name: '연구타자', role: '타자', position: '타자', subPosition: 'SS', hand: '우', stars: 5, cardType: '골든글러브', team: '기아', year: '2018', power: 100, accuracy: 95, eye: 80, patience: 60 }, o);
+  const pit = (o) => Object.assign({ id: 'plp', name: '연구투수', role: '투수', position: '중계', hand: '우', stars: 5, cardType: '골든글러브', team: '기아', year: '2022', change: 100, stuff: 100, control: 80 }, o);
+  const ctxS = (row, team) => plabCtx(team || '', '', row.role === '타자', PLAB_SETS);
+  const list = [[bat(), '골글 우타'], [bat({ hand: '좌', cardType: '시그니처' }), '시그 좌타'], [bat({ hand: '양', cardType: '라이브', year: '2026' }), '라이브 양타'], [bat({ subPosition: 'C' }), '골글 포수'],
+    [bat({ cardType: '임팩트', impactType: '빅게임헌터', stars: 4 }), '임팩트 타자'], [bat({ cardType: '올스타', year: '2026' }), '올스타 타자'], [bat({ cardType: '올스타', year: '2025' }), '올스타25 타자'],
+    [bat({ cardType: '국가대표', year: '2014' }), '국대 타자'], [pit({ position: '선발', hand: '좌' }), '골글 좌완 선발'], [pit({ position: '선발', cardType: '시그니처' }), '시그 우완 선발'],
+    [pit(), '골글 중계'], [pit({ position: '마무리', cardType: '임팩트', stars: 4 }), '임팩트 마무리'], [pit({ cardType: '국가대표', year: '2023', hand: '좌' }), '국대 좌완 중계']];
+  list.forEach(([row, n]) => {
+    const q = PLAB_TOPS.map((tp) => plabParts(row, tp, ctxS(row))), s0 = PLAB_TOPS.map((tp) => plabScore(row, tp, ctxS(row)));
+    eq(n + ' — 네 단계 모두 스킬 세 칸 · 점수 합 = 스킬 몫', q.every((x) => x.skills.length === 3 && Math.abs(x.skills.reduce((s, k) => s + k.pts, 0) - x.skill) < 0.02) ? 1 : 0, 1);
+    eq(n + ' — 훈재분 · 특훈이 정수', q.every((x) => [...x.tr, ...x.sp].every(Number.isInteger)) ? 1 : 0, 1);
+    eq(n + ' — 나눔 합 = total = 목록 점수', q.every((x, i) => Math.abs(x.base + x.train + x.spec + x.skill + x.pot + x.la - x.total) < 0.02 && x.total === s0[i].total) ? 1 : 0, 1);
+    eq(n + ' — 점수는 키운 정도가 높을수록 높다', q.every((x, i) => !i || x.total < q[i - 1].total) ? 1 : 0, 1);
+  });
+  const g10 = plabParts(bat(), 10, ctxS(bat()));
+  eq('골글 우타 10% — 표의 스킬 · 훈재분 · 특훈 그대로', g10.skills.map((k) => k.name).join() === PLAB_SETS.skills['타자|골든글러브|우'][1].join()
+    && g10.tr.join() === PLAB_SETS.train['bat_골든글러브'][1].join() && g10.sp.join() === PLAB_SETS.spec['bat_골든글러브'][1].join() ? 1 : 0, 1);
+  const faRow = bat({ cardType: '시그니처' }), fa10 = plabParts(faRow, 10, ctxS(faRow, '삼성'));
+  eq('타팀 덱(FA)이면 FA 특훈 표를 쓴다', fa10.sp.join() === PLAB_SETS.spec['bat_fa_시그니처'][1].join() ? 1 : 0, 1);
+  eq('좌완 선발 10% 는 카드 종류와 상관없이 좌승사자', ['골든글러브', '시그니처', '국가대표', '라이브'].every((ct) => PLAB_SETS.skills['선발|' + ct + '|좌'][1][0] === '좌승사자(좌투)') ? 1 : 0, 1);
+  eq('불펜 1% · 10% 는 마당쇠', ['중계', '마무리'].every((cat) => Object.keys(LV).every((ct) => ['우', '좌'].every((hd) => [0, 1].every((i) => PLAB_SETS.skills[[cat, ct, hd].join('|')][i][0] === '마당쇠(불펜)')))) ? 1 : 0, 1);
+  eq('0.1% 는 표를 쓰지 않는다(고점판독기 그대로)', plabSet(bat(), 0.1, PLAB_SETS) === null ? 1 : 0, 1);
+  const broken = plabParts(bat(), 10, plabCtx('', '', true, { skills: { '타자|골든글러브|우': [0, ['없는스킬', '저니맨', '매의눈'], 0] }, train: {}, spec: {} }));
+  eq('스킬표에 없는 이름이면 예전처럼 분포 점수로', broken.skills.length === 0 && Math.abs(broken.skill - distValueAt(PREBUILT_SKILL_DIST['타자|골든글러브|우|-'], 10)) < 0.02 ? 1 : 0, 1);
+  __setScoreVer('v10');
+  eq('구버전에서는 표를 쓰지 않는다', plabSet(bat(), 10, PLAB_SETS) === null ? 1 : 0, 1);
 }
 
 console.log(`\n결과: ${pass} 통과 / ${fail} 실패\n`);
