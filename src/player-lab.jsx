@@ -9,11 +9,13 @@
      팀을 고르면 그 덱 기준 — 타팀 시그 · 임팩 = FA, 국대 = WC,
      골글은 늘 선택 팀, 올스타는 그대로, 타팀 라이브는 넣을 수 없어 목록에서 빠진다
    - 연도덱 = 그 해 연도 구간을 켬(임팩트는 어느 연도든 받는다) · 같은 선수의 여러 카드는 모두 보인다
+   - 랭커 사용 = in100 최신 판의 덱이 라인업에 쓴 비율(player-lab-usage.js) — 구단을 고르면 그 구단 덱만, 5덱 미만이면 숨긴다(12-01 사용자)
    - 1 · 10 · 30% 의 스킬 조합 · 훈련 · 특훈은 player-lab-sets.js 의 대표 설정(11-30 사용자) — 화면에 보이는 설정 그대로 점수를 센다
    - 이 파일은 연구소에서 이 탭을 열 때만 받는다(React.lazy). 계산 · 도감 · 사진은 tools 로 받는다 */
 import React from "react";
 import { Pill, Seg } from "./skill-ui.jsx";
 import { PLAB_SETS } from "./player-lab-sets.js";
+import { PLAB_USE_MIN, plabUseCount, plabUseOf } from "./player-lab-usage.js";
 
 /* 상황 묶음 — 대표 설정 표를 늘 같이 넘긴다 */
 var mkCtx = function (tools, team, year, isBat) { return tools.ctx(team, year, isBat, PLAB_SETS); };
@@ -55,17 +57,8 @@ function rankOf(tools, dv, pos, top, team, year) {
   var at = {}; list.forEach(function (x, i) { x.rank = i + 1; at[x.r.id] = i; });
   return (CACHE[key] = { list: list, at: at });
 }
-/* in100 상위 덱 사용 — 팀 무관이면 모든 구단 합, 팀을 고르면 그 구단 덱만. 같은 역할(타자 · 투수) 자리 어디든 쓴 수 */
-function usageOf(tools, team) {
-  var U = tools.usage || {}, teams = team ? [team] : Object.keys(U), n = 0, cnt = {};
-  teams.forEach(function (t) {
-    var u = U[t]; if (!u) return; n += u.n || 0;
-    Object.keys(u.use || {}).forEach(function (sl) {
-      var m = u.use[sl]; Object.keys(m).forEach(function (id) { var k = tools.canon(id); cnt[k] = (cnt[k] || 0) + m[id]; });
-    });
-  });
-  return { n: n, cnt: cnt };
-}
+/* 랭커 사용 — 받아서 센 in100 판(판 id → 결과). 탭을 다시 열어도 또 받지 않는다 */
+var USE = {};
 
 function Thumb(p) {
   var r = p.r, z = p.z || 34, col = p.tools.ctColor[r.cardType] || "#888", url = p.tools.photo(r.name, r.team);
@@ -201,7 +194,28 @@ export default function PlayerLabPage(p) {
   var baseName = isGeneral ? "상위 0.1%" : "기본(상위 10%)";
   var baseLong = isGeneral ? "상위 0.1%" : "기본(상위 10% · 전체 · 연도덱 없음)";
   var teamOpts = myTeam && tools.teams.indexOf(myTeam) >= 0 ? [myTeam].concat(tools.teams.filter(function (t) { return t !== myTeam; })) : tools.teams;
-  var use = React.useMemo(function () { return usageOf(tools, team); }, [team]);
+  /* 랭커 사용 — in100 최신 판을 이 탭을 열 때 받는다. 순위 목록은 기다리지 않고 먼저 나오고, 못 받았으면 탭을 다시 열 때 다시 받는다 */
+  var i100 = tools.in100;
+  var _rd = React.useState(USE[i100.id] || null); var rkData = _rd[0]; var setRkData = _rd[1];
+  var _re = React.useState(false); var rkErr = _re[0]; var setRkErr = _re[1];
+  React.useEffect(function () {
+    if (rkData) return;
+    var on = true;
+    fetch("/in100/" + i100.id + ".json").then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+      .then(function (snap) {
+        if (!snap || !snap.decks || !snap.decks.length) throw new Error("empty");
+        USE[i100.id] = plabUseCount(snap); if (on) setRkData(USE[i100.id]);
+      })
+      .catch(function () { if (on) setRkErr(true); });
+    return function () { on = false; };
+  }, []);
+  var use = React.useMemo(function () { return plabUseOf(rkData, team, tools.canon); }, [rkData, team, dv]);
+  var rkOn = !!rkData && !use.few, rkSeason = "in100 시즌 " + i100.season;
+  var rkDecks = rkSeason + "의 " + (team ? team + " " : "") + use.n + "덱";
+  var rkNote = rkErr ? "랭커 사용 자료를 불러오지 못했어요" : !rkData ? ""
+    : use.few ? rkSeason + "에 " + team + " 덱이 " + (use.n ? use.n + "개뿐이라" : "없어서") + " 랭커 사용은 숨겼어요"
+    : (mob ? "랭커 = " : "랭커 사용 = ") + rkDecks;
+  var rkTip = function (u) { return !rkOn ? rkNote : u ? rkDecks + " 중 " + u + "덱이 라인업에 씀" : rkDecks + " 중 쓴 덱이 없어요"; };
   var own = React.useMemo(function () { var o = {}; (p.players || []).forEach(function (x) { if (x && x.dbId) o[tools.canon(x.dbId)] = 1; }); return o; }, [p.players]);
   var years = React.useMemo(function () {
     var c = {}; cardsOf(tools.dex(), pos).forEach(function (r) { if (r.year && r.cardType !== "임팩트") c[r.year] = (c[r.year] || 0) + 1; });
@@ -283,12 +297,13 @@ export default function PlayerLabPage(p) {
   var summary = (<div style={{ display: "flex", alignItems: "center", gap: mob ? 6 : 10, flexWrap: "wrap", padding: mob ? "2px 2px 8px" : "2px 4px 10px", fontSize: 12, color: "var(--t2)" }}>
     <b style={{ color: "var(--t1)" }}>{POS_NAME[pos] + " · " + TOP_NAME[top] + (team ? " · " + team + " 덱" : "") + (year ? " · " + year + " 연도덱" : "")}</b>
     <span>{rows.length === cur.list.length ? cur.list.length + "장" : rows.length + " / " + cur.list.length + "장"}</span>
-    <span style={{ marginLeft: mob ? 0 : "auto", fontSize: 11, color: "var(--td)" }}>{"▲▼ = " + baseName + " 대비 순위" + (mob ? "" : " · 줄을 누르면 키운 정도별 점수")}</span>
+    <span style={{ marginLeft: mob ? 0 : "auto", fontSize: 11, color: "var(--td)" }}>{"▲▼ = " + baseName + " 대비 순위" + (mob ? "" : (rkNote ? " · " + rkNote : "") + " · 줄을 누르면 키운 정도별 점수")}</span>
+    {mob && rkNote && <span style={{ fontSize: 11, color: "var(--td)" }}>{rkNote}</span>}
   </div>);
 
   var rowOf = function (x) {
     var r = x.r, op = openId === r.id, bi = base.at[r.id], d = bi === undefined ? null : (bi + 1) - x.rank;
-    var u = use.cnt[r.id] || 0, upct = use.n ? Math.round(u / use.n * 100) : 0;
+    var u = rkOn ? use.cnt[r.id] || 0 : 0, upct = u ? Math.round(u / use.n * 100) : 0;
     var toggle = function () { setOpen(op ? "" : r.id); };
     var kd = function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } };
     var medal = x.rank <= 3 ? ["#FFD54F", "#CFD8DC", "#E0A36A"][x.rank - 1] : null;
@@ -317,7 +332,7 @@ export default function PlayerLabPage(p) {
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: 7, marginTop: 1, fontSize: 11, color: "var(--td)", whiteSpace: "nowrap" }}>
               <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{[r.year, r.team].filter(Boolean).join(" · ")}</span>
-              {u > 0 && <span title={"in100 상위 덱 " + use.n + "개 중 " + u + "개가 씀 (" + tools.usageAt + " 기준)"} style={{ color: "var(--vf-info)" }}>{"랭커 " + upct + "%"}</span>}
+              {u > 0 && <span title={rkTip(u)} style={{ color: "var(--vf-info)" }}>{"랭커 " + upct + "%"}</span>}
               <span style={{ marginLeft: "auto", display: "inline-flex", gap: 7, alignItems: "baseline" }}><span style={{ fontFamily: "var(--m)" }}>{gap}</span><Move d={d} tip={tipMove} /></span>
             </div>
             {bar}
@@ -348,8 +363,8 @@ export default function PlayerLabPage(p) {
           {bar}
         </span>
         <span style={{ textAlign: "center" }}><Move d={d} tip={tipMove} /></span>
-        <span className="plab-use" title={u ? "in100 상위 덱 " + use.n + "개 중 " + u + "개가 씀 (" + tools.usageAt + " 기준)" : "in100 상위 덱이 안 썼어요"}
-          style={{ fontSize: 11.5, textAlign: "right", color: u ? "var(--vf-info)" : "var(--td)", fontFamily: "var(--m)" }}>{u ? upct + "% · " + u + "덱" : "—"}</span>
+        <span className="plab-use" title={rkTip(u)}
+          style={{ fontSize: 11.5, textAlign: "right", color: u ? "var(--vf-info)" : "var(--td)", fontFamily: "var(--m)" }}>{u ? upct + "% · " + u + "덱" : rkOn ? "—" : ""}</span>
       </div>
       {op && <Detail x={x} tools={tools} top={top} team={team} year={year} pending={need.length > 0} rankAt={function (t, tm, y) { return cached(t, tm, y); }} onPlace={p.onPlace} />}
     </div>);
@@ -361,7 +376,7 @@ export default function PlayerLabPage(p) {
       {!mob && (<div className="plab-g" style={{ padding: "8px 14px", borderBottom: "1px solid var(--bd)", fontSize: 11, fontWeight: 700, color: "var(--td)", background: "var(--inner)" }}>
         <span style={{ textAlign: "center" }}>{"#"}</span><span>{"카드"}</span><span style={{ textAlign: "right", color: "var(--acc)" }}>{"점수(" + TOP_NAME[top] + ")"}</span>
         <span style={{ textAlign: "center" }} title={baseLong + " 대비 순위 변화"}>{isGeneral ? "0.1% 대비" : "기본 대비"}</span>
-        <span className="plab-use" style={{ textAlign: "right" }} title={"in100 상위 덱(" + tools.usageAt + " 기준)이 쓴 비율"}>{"랭커 사용"}</span>
+        <span className="plab-use" style={{ textAlign: "right" }} title={rkOn ? rkDecks + " 중 그 카드를 라인업에 쓴 비율(자리 상관없이)" : rkNote}>{"랭커 사용"}</span>
       </div>)}
       {rows.length === 0 && <div style={{ padding: 24, textAlign: "center", fontSize: 12.5, color: "var(--td)" }}>{q || st.mine || st.ct ? "조건에 맞는 카드가 없어요" : "카드가 없어요"}</div>}
       {rows.slice(0, shown).map(rowOf)}
@@ -372,7 +387,8 @@ export default function PlayerLabPage(p) {
       {"· 기준: 강화 · 각성 최고 · 세트덱 200 · 셋포는 in100 상위 덱이 가장 많이 고른 구간(덱 연구소 표준과 같음) · 발사각 보너스 포함 · 타순 효과는 빼고 카드 자체 값"}<br />
       {"· 키운 정도 = 스킬 · 훈련 · 특훈이 상위 n% 일 때(상위 0.1% = 고점판독기)"}<br />
       {"· 잠재력 1칸 — 골글 · 국대 투수는 상위 0.1% 에서만 SR+, 시그 · 국대 타자는 상위 1% 까지 SR+(그 아래 SR) · 올스타는 A 까지 · 라이브는 최저(C) · 임팩트는 늘 SR+ · POTM 라이브 · 올스타는 고정 등급"}<br />
-      {"· 전체(팀 무관) = 모든 구단 카드를 한 줄로 — 점수는 카드마다 원래 구단 덱에 넣은 것으로 셈(타팀 FA · 와일드카드 감점 없음) · 랭커 사용 = in100 상위 덱(" + tools.usageAt + " 기준)"}<br />
+      {"· 전체(팀 무관) = 모든 구단 카드를 한 줄로 — 점수는 카드마다 원래 구단 덱에 넣은 것으로 셈(타팀 FA · 와일드카드 감점 없음)"}<br />
+      {"· 랭커 사용 = " + rkSeason + " 덱 중 그 카드를 라인업에 쓴 비율(자리 상관없이 · 후보 제외) — 구단을 고르면 그 구단 덱만 세고, " + PLAB_USE_MIN + "덱이 안 되면 숨김"}<br />
       {"· 펼치면 키운 정도 네 단계의 스킬 · 훈재분 · 잠재력 점수와 지금 단계의 설정(이 설정 그대로 점수를 셈) — 0.1% 는 고점판독기와 같고, 1 · 10 · 30% 는 그 점수대의 대표 예시: 스킬은 손 · 보직 대표 스킬과 랭커가 많이 쓰는 스킬(타순 스킬은 뺌), 훈재분 · 특훈은 그 점수에서 보통 나오는 배분(평균에 가장 가까운 정수)"}
     </div>
   </div>);

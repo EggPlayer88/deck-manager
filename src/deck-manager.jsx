@@ -10330,7 +10330,7 @@ function LabHub(p) {
   React.useEffect(function () { if (sub === "player" && p.labNew && p.onLabSeen) p.onLabSeen(); }, [sub]);
   var tools = React.useMemo(function () {
     return { dex: dexAll, dexVer: function () { return SEED_PLAYERS.length + ":" + (SEED_PLAYERS[0] && SEED_PLAYERS[0].id); }, score: plabScore, ctx: plabCtx, usable: plabUsable,
-      photo: getPhotoUrl, ctColor: CARD_COLORS, teams: KBO_TEAMS, teamKey: teamKey, canon: canonCardId, usage: LAB_USAGE, usageAt: LAB_USAGE_AT, parts: plabParts };
+      photo: getPhotoUrl, ctColor: CARD_COLORS, teams: KBO_TEAMS, teamKey: teamKey, canon: canonCardId, in100: { id: IN100_LATEST, season: IN100_SEASON }, parts: plabParts };
   }, []);
   var tabs = (<div style={{ display: "flex", gap: 6, padding: mob ? "10px 10px 0" : "14px 16px 0", maxWidth: mob ? 1180 : 1360, margin: "0 auto", boxSizing: "border-box" }}>
     {[["deck", "🏟 덱 연구소", "도감 카드로 덱을 짜 보는 실험실"], ["player", "🧑‍🔬 선수 연구소", "상황별 카드 순위 — 키운 정도 · 팀 · 연도덱을 바꿔 가며 포지션마다 줄 세우기"]].map(function (t) {
