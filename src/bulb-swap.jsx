@@ -1,6 +1,7 @@
 /* 💡 전구갈이 추천 — 화면 (2026-12-01 사용자 요청 · 체험판을 써 본 뒤 배포)
    스킬 마블 '메이저 스킬 변경' 이벤트용. 내 덱에서 바꾸기 좋은 선수 · 스킬을 TOTAL 기댓값으로 1 ~ 3순위까지 보여 주고,
    깜빡이는 전구를 누르면 랜덤으로 돌려 본다(최대 4번, 나온 결과 위에 이어서).
+   추천 카드의 사진 · 이름이나 아래 목록의 선수를 누르면 그 선수 화면이 먼저 열리고, 거기서 전구를 골라 돌린다.
    계산은 bulb-calc.js, 이 파일은 화면만. 덱 저장 함수를 받지 않으므로 아무리 돌려도 덱은 그대로다.
    라인업이 단추를 누를 때만 불러온다(React.lazy).
 
@@ -11,7 +12,7 @@ import { BULB, makeBulb } from "./bulb-calc.js";
 import { ICONS } from "./skill-icons.js";
 import { useBackClose } from "./back-close.js";
 
-var useState = React.useState, useMemo = React.useMemo, useRef = React.useRef, useEffect = React.useEffect;
+var useState = React.useState, useMemo = React.useMemo, useRef = React.useRef, useEffect = React.useEffect, useLayoutEffect = React.useLayoutEffect;
 /* 카드 종류 글자색 — [어두운 화면, 밝은 화면] */
 var CT = { "골든글러브": ["#FFD700", "#9a7400"], "시그니처": ["#FF5C8D", "#c2185b"], "국가대표": ["#4DA6FF", "#1565c0"], "임팩트": ["#34D26E", "#15803d"],
   "라이브": ["#FF8A2B", "#c2410c"], "시즌": ["#4CAF50", "#2e7d32"], "올스타": ["#B970FF", "#7b1fa2"] };
@@ -32,8 +33,26 @@ var KIND = {
 var WHY = {
   small: "남은 칸은 바꿔도 TOTAL 기댓값이 1점이 안 돼요.",
   normal: "남은 카드는 일반 스킬 변경을 먼저 해 보세요.",
-  loss: "남은 칸은 돌리면 평균적으로 손해예요."
+  loss: "남은 칸은 돌리면 평균적으로 손해예요.",
+  none: "바꿀 수 있는 메이저를 가진 선수가 없어요."
 };
+/* 선수 화면 — 고른 칸이 1 ~ 3순위에 없는 까닭 (bulb-calc.js 의 no) */
+var NO = {
+  lead: "포수리드를 바꾸면 투수들이 받던 버프가 사라져서 추천하지 않아요.",
+  loss: "돌리면 평균적으로 손해예요.",
+  small: "기댓값이 " + BULB.minGain + "점이 안 돼서 추천에는 안 넣었어요.",
+  other: "이 선수는 다른 전구의 기댓값이 더 높아요.",
+  normal: "이 카드는 일반 스킬 변경을 먼저 해 보세요.",
+  major3: "3메이저 카드를 먼저 추천해서 빠졌어요."
+};
+/* 아래 목록 가려 보기 — 마무리는 불펜에 넣는다 */
+var GRP = [["all", "전체"], ["bat", "타자"], ["sp", "선발"], ["rp", "불펜"]];
+function grpOf(slot) { return /^SP/.test(slot) ? "sp" : /^(RP|CP)/.test(slot) ? "rp" : "bat"; }
+function inGrp(list, g) { return g === "all" ? list : list.filter(function (x) { return grpOf(x.slot) === g; }); }
+/* 목록에 나오는 순서대로 선수 한 명씩 */
+function slotsOf(list) { var out = []; list.forEach(function (x) { if (out.indexOf(x.slot) < 0) out.push(x.slot); }); return out; }
+/* 기댓값 글자색 — 화면에 ±0.0 으로 보이면 회색 (sg 와 같은 기준) */
+function pm(x) { return x >= 0.05 ? "bs-plus" : x <= -0.05 ? "bs-minus" : "bs-zero"; }
 function sg(x, n) { var v = Math.abs(x) < 0.05 && !n ? 0 : x; return (v > 0 ? "+" : v < 0 ? "−" : "±") + Math.abs(v).toFixed(n || 1); }
 function pc(x) { return Math.round(x * 100) + "%"; }
 function nm(s) { return String(s || "").replace(/\(.*?\)/g, "").trim(); }
@@ -43,7 +62,7 @@ function reduced() { try { return !!window.matchMedia("(prefers-reduced-motion: 
 /* ── 전구 하나 ── state: on(켜짐) · weak(메이저가 아닌 스킬) · dying(바꿀 칸) · off · jackpot · up · down */
 function Bulb(p) {
   return (
-    <span className={"bs-bulb bs-" + p.state + (p.cls ? " " + p.cls : "")} style={{ "--s": p.size + "px" }}>
+    <span className={"bs-bulb bs-" + p.state + (p.cls ? " " + p.cls : "")} style={{ "--s": typeof p.size === "number" ? p.size + "px" : p.size }}>
       <i className="bs-wire" />
       <i className="bs-halo" />
       <svg viewBox="0 0 100 128" className="bs-svg" aria-hidden="true">
@@ -116,7 +135,7 @@ function Formula(p) {
       {rest && <i className="bs-fo">{op.rest > 0 ? "+" : "−"}</i>}
       {rest && (<div className="bs-fc"><small>{"그 밖"}</small><b>{Math.abs(op.rest).toFixed(1)}</b><span>{why}</span></div>)}
       <i className="bs-fo">{"="}</i>
-      <div className="bs-fc bs-ft"><small>{"TOTAL 기댓값"}</small><b>{sg(op.ev)}</b><span>{pc(op.pUp) + "는 올라요"}</span></div>
+      <div className={"bs-fc bs-ft" + (pm(op.ev) === "bs-plus" ? "" : " bs-ftn")}><small>{"TOTAL 기댓값"}</small><b className={pm(op.ev)}>{sg(op.ev)}</b><span>{pc(op.pUp) + "는 올라요"}</span></div>
     </div>
   );
 }
@@ -137,48 +156,118 @@ function PtRow(p) {
   );
 }
 
-function Pick(p) {
+/* 사진 · 이름 · 자리 · TOTAL 기댓값. onOpen 이 있으면(추천 카드) 누를 때 그 선수 화면이 열린다 */
+function Head(p) {
   var op = p.op, c = op.card, col = (CT[c.pl.cardType] || ["var(--t2)", "var(--t2)"])[p.light ? 1 : 0];
-  var _o = useState(false), open = _o[0], setOpen = _o[1];
-  var size = p.mobile ? 74 : 88;
+  var inner = (<React.Fragment>
+    <Photo src={p.photoOf(c.pl)} ct={c.pl.cardType} light={p.light} w={p.w} h={p.h} />
+    <span className="bs-who">
+      <span className="bs-rank">{p.rank}</span>
+      <span className="bs-name">{c.pl.name}<small style={{ color: col }}>{c.pl.cardType + (c.pl.year ? " " + c.pl.year : "")}</small>{p.onOpen && <i className="bs-arw" aria-hidden="true">{"›"}</i>}</span>
+      <span className="bs-sub">{c.slot + " · " + c.w.label + " · " + c.nMajor + "메이저" + (c.pct !== null ? " · 스킬 상위 " + c.pct + "%" : "")}</span>
+    </span>
+    <span className="bs-ev"><small>{"TOTAL 기댓값"}</small><b className={pm(op.ev)}>{sg(op.ev)}</b></span>
+  </React.Fragment>);
+  return p.onOpen ? <button className="bs-chead bs-go" title="선수 화면으로" onClick={p.onOpen}>{inner}</button> : <header className="bs-chead">{inner}</header>;
+}
+
+/* 전구 세 개 — 깜빡이는 전구(바꿀 칸)를 누르면 돌린다. 바꿀 수 있는 다른 전구를 누르면 그 전구를 고른다.
+   full(선수 화면)이면 다른 전구의 기댓값과, 고를 수 없는 까닭도 적는다 */
+function Bulbs(p) {
+  var op = p.op, c = op.card;
   return (
-    <section className={"bs-card bs-card" + p.i}>
-      <header className="bs-chead">
-        <Photo src={p.photoOf(c.pl)} ct={c.pl.cardType} light={p.light} w={p.mobile ? 50 : 58} h={p.mobile ? 66 : 76} />
-        <div className="bs-who">
-          <span className="bs-rank">{MEDAL[p.i]}</span>
-          <div className="bs-name">{c.pl.name}<small style={{ color: col }}>{c.pl.cardType + (c.pl.year ? " " + c.pl.year : "")}</small></div>
-          <div className="bs-sub">{c.slot + " · " + c.w.label + " · " + c.nMajor + "메이저" + (c.pct !== null ? " · 스킬 상위 " + c.pct + "%" : "")}</div>
-        </div>
-        <div className="bs-ev"><small>{"TOTAL 기댓값"}</small><b>{sg(op.ev)}</b></div>
-      </header>
+    <div className="bs-row">
+      {c.skills.map(function (s) {
+        if (!s) return null;
+        var hot = s.k === op.k, major = s.grade === 0 || s.grade === 1;
+        var alt = hot ? null : p.ops.filter(function (x) { return x.k === s.k; })[0];
+        var body = (<React.Fragment>
+          <Bulb size={p.size} state={hot ? "dying" : major ? "on" : "weak"} icon={iconOf(s.name, c.cat, true)} lock={s.locked} />
+          <span className="bs-sn">{nm(s.name)}</span>
+          <span className="bs-sv">{"Lv" + s.lv + (s.bonus ? "(포특 +" + s.bonus + ")" : "") + " · "}<b>{s.score.toFixed(1)}</b></span>
+          {hot && <span className="bs-tap">{"눌러서 갈기"}</span>}
+          {p.full && alt && <span className="bs-tap bs-alt">{"고르기"}<b className={pm(alt.ev)}>{sg(alt.ev)}</b></span>}
+          {p.full && !hot && !alt && <span className="bs-cant">{s.locked ? "잠긴 칸" : s.grade === 0 ? "국대 스킬" : !major ? "메이저 아님" : ""}</span>}
+        </React.Fragment>);
+        return hot
+          ? <button key={s.k} className="bs-slot bs-hot" onClick={function () { p.onRoll(op); }} aria-label={nm(s.name) + " 갈아 보기"}>{body}</button>
+          : alt
+          ? <button key={s.k} className="bs-slot bs-can" onClick={function () { p.onSkill(alt.k); }} aria-label={nm(s.name) + " 고르기, TOTAL 기댓값 " + sg(alt.ev)}>{body}</button>
+          : <div key={s.k} className="bs-slot">{body}</div>;
+      })}
+    </div>
+  );
+}
 
-      <div className="bs-row">
-        {c.skills.map(function (s) {
-          if (!s) return null;
-          var hot = s.k === op.k, major = s.grade === 0 || s.grade === 1;
-          var body = (<React.Fragment>
-            <Bulb size={size} state={hot ? "dying" : major ? "on" : "weak"} icon={iconOf(s.name, c.cat, true)} lock={s.locked} />
-            <span className="bs-sn">{nm(s.name)}</span>
-            <span className="bs-sv">{"Lv" + s.lv + (s.bonus ? "(포특 +" + s.bonus + ")" : "") + " · "}<b>{s.score.toFixed(1)}</b></span>
-            {hot && <span className="bs-tap">{"눌러서 갈기"}</span>}
-          </React.Fragment>);
-          return hot
-            ? <button key={s.k} className="bs-slot bs-hot" onClick={function () { p.onRoll(op); }} aria-label={nm(s.name) + " 갈아 보기"}>{body}</button>
-            : <div key={s.k} className="bs-slot">{body}</div>;
-        })}
-      </div>
-
+/* 추천 카드와 선수 화면이 함께 쓰는 속 — 전구 · 계산 · 포특 · 확률 · 나올 수 있는 스킬(선수 화면은 펼쳐 둔다) */
+function CardBody(p) {
+  var op = p.op, last = op.list[op.n - 1];
+  var _o = useState(!!p.full), open = _o[0], setOpen = _o[1];
+  return (
+    <React.Fragment>
+      <Bulbs op={op} ops={p.ops} size={p.size} full={p.full} onRoll={p.onRoll} onSkill={p.onSkill} />
+      {p.note ? <p className="bs-no">{p.note}</p> : null}
       <Formula op={op} />
       <PtRow op={op} />
       <Odds p={op.p} />
       <div className="bs-ends">
-        <span>{"최고 "}<b>{nm(op.list[0].name)}</b>{" "}<em className="bs-plus">{sg(op.list[0].d)}</em></span>
-        <span>{"최저 "}<b>{nm(op.list[op.n - 1].name)}</b>{" "}<em className={op.list[op.n - 1].d < 0 ? "bs-minus" : ""}>{sg(op.list[op.n - 1].d)}</em></span>
+        <span>{"최고 "}<b>{nm(op.list[0].name)}</b>{" "}<em className={pm(op.list[0].d)}>{sg(op.list[0].d)}</em></span>
+        <span>{"최저 "}<b>{nm(last.name)}</b>{" "}<em className={pm(last.d)}>{sg(last.d)}</em></span>
         <button className="bs-link" aria-expanded={open} onClick={function () { setOpen(!open); }}>{open ? "접기" : "나올 수 있는 스킬 " + op.n + "개"}</button>
       </div>
       {open && <Outcomes op={op} />}
+    </React.Fragment>
+  );
+}
+
+function Pick(p) {
+  var op = p.op;
+  return (
+    <section className={"bs-card bs-card" + p.i}>
+      <Head op={op} rank={MEDAL[p.i]} light={p.light} photoOf={p.photoOf} w={p.mobile ? 50 : 58} h={p.mobile ? 66 : 76} onOpen={function () { p.onOpen(op.slot, op.k); }} />
+      <CardBody op={op} ops={p.ops} size={p.mobile ? 74 : 88} onRoll={p.onRoll} onSkill={function (k) { p.onOpen(op.slot, k); }} />
     </section>
+  );
+}
+
+/* ── 선수 화면 ── 추천 카드나 목록에서 선수를 누르면 열린다. 여기서 바꿀 전구를 고르고 돌린다 */
+function PlayerView(p) {
+  var op = p.op, c = op.card, col = (CT[c.pl.cardType] || ["#8A94A6", "#64748b"])[p.light ? 1 : 0];
+  useEffect(function () { op.list.forEach(function (x) { preload(iconOf(x.name, c.cat)); }); }, [op, c.cat]);
+  return (
+    <section className={"bs-card bs-pv bs-mv-" + p.dir} style={{ "--ct": col }} aria-label={c.pl.name + " 선수 화면"}>
+      <Head op={op} rank={p.rank} light={p.light} photoOf={p.photoOf} w={p.mobile ? 78 : 96} h={p.mobile ? 102 : 126} />
+      <CardBody full op={op} ops={p.ops} note={NO[op.no]} size={p.mobile ? "clamp(74px,25vw,100px)" : 116} onRoll={p.onRoll} onSkill={p.onSkill} />
+    </section>
+  );
+}
+
+/* 다른 선수 고르기 — 한 줄이 한 칸(기댓값 큰 순서). 줄을 누르면 선수 화면, 돌리기는 바로 돌린다.
+   넓으면 표처럼 한 줄, 폰에서는 세 줄로 접어 옆으로 밀 일이 없다 */
+function Rows(p) {
+  return (
+    <div className="bs-ls">
+      <div className="bs-li bs-lh" aria-hidden="true">
+        <div className="bs-lm"><span className="bs-ln">{"선수"}</span><span className="bs-lk">{"바꿀 스킬"}</span><span className="bs-lw">{"가중치"}</span><span className="bs-ld">{"점수 차"}</span><span className="bs-le">{"TOTAL"}</span><span className="bs-lp">{"오를 확률"}</span></div>
+        <span className="bs-mini">{"돌리기"}</span>
+      </div>
+      {p.list.map(function (op) {
+        var c = op.card;
+        return (
+          <div key={op.slot + op.k} className={"bs-li" + (p.top.indexOf(op) >= 0 ? " bs-top" : "")}>
+            <button className="bs-lm" title="선수 화면으로" onClick={function () { p.onOpen(op.slot, op.k); }}>
+              <img className="bs-lc" src={iconOf(op.cur.name, c.cat)} alt="" draggable="false" loading="lazy" />
+              <span className="bs-ln"><b>{c.pl.name}<i className="bs-arw" aria-hidden="true">{"›"}</i></b><small>{op.slot + " · " + c.nMajor + "메이저"}</small></span>
+              <span className="bs-lk">{nm(op.cur.name)}<small>{"Lv" + op.cur.lv + " · " + op.cur.score.toFixed(1) + "점"}</small></span>
+              <span className="bs-lw">{"×" + op.w.toFixed(2)}<small>{c.w.label}</small></span>
+              <span className="bs-ld">{sg(op.diff)}</span>
+              <b className={"bs-le " + pm(op.ev)}>{sg(op.ev)}</b>
+              <span className="bs-lp">{pc(op.pUp)}</span>
+            </button>
+            <button className="bs-mini" onClick={function () { p.onRoll(op); }} aria-label={c.pl.name + " " + nm(op.cur.name) + " 돌리기"}>{"돌리기"}</button>
+          </div>);
+      })}
+    </div>
   );
 }
 
@@ -353,10 +442,13 @@ function BulbBody(p) {
   var _o = useState({}), over = _o[0], setOver = _o[1];           /* 돌려 본 결과를 넣은 선수 사본 */
   var _l = useState([]), log = _l[0], setLog = _l[1];
   var _s = useState(null), st = _s[0], setSt = _s[1];             /* 지금 돌리는 것 { op, res } */
-  var _a = useState(false), showAll = _a[0], setShowAll = _a[1];
+  var _a = useState(null), showAll = _a[0], setShowAll = _a[1];   /* 아래 목록 — null 이면 추천이 없을 때만 펼친다 */
+  var _g = useState("all"), grp = _g[0], setGrp = _g[1];
+  var _p = useState(null), sel = _p[0], setSel = _p[1];           /* 선수 화면 { slot, k(0 이면 그 선수의 가장 나은 칸), dir(들어오는 쪽), g(연 목록의 보직) } */
   var _b = useState(false), busy = _b[0], setBusy = _b[1];        /* 다시 계산하는 동안 */
-  var redo = function (f) { setBusy(true); if (body.current) body.current.scrollTop = 0; later(function () { f(); setBusy(false); }); };
-  var body = useRef(null);
+  var body = useRef(null), all = useRef(null), backBtn = useRef(null);
+  var keep = useRef({ top: 0, el: null, at: 0, was: "", seen: false });   /* 목록의 스크롤 자리 · 누른 단추 · 화면을 바꾼 시각 · 앞서 보던 선수 · 선수 화면을 연 적이 있나 */
+  var redo = function (f) { setBusy(true); keep.current.top = 0; if (body.current) body.current.scrollTop = 0; later(function () { f(); setBusy(false); }); };
 
   var X0 = useMemo(function () { return bulb.context(view.pick, view.sd, null); }, [bulb, view]);
   var X = useMemo(function () { return Object.keys(over).length ? bulb.context(view.pick, view.sd, over) : X0; }, [bulb, view, over, X0]);
@@ -365,34 +457,81 @@ function BulbBody(p) {
   /* 위 숫자는 늘 '처음 TOTAL + 나온 결과의 합' — 다시 계산하는 동안에도, 포수리드 버프를 직접 고른 덱(outcomes 의 whole)도 방금 본 결과와 같다 */
   var gain = log.reduce(function (t, x) { return t + x.d; }, 0);
 
+  var out = left <= 0;
+
+  /* 선수 화면 — 고른 칸이 없어졌으면 그 선수의 가장 나은 칸, 바꿀 칸이 없으면 목록 */
+  var mine = sel && !out ? R.all.filter(function (x) { return x.slot === sel.slot; }) : [];
+  var cur = mine.filter(function (x) { return x.k === sel.k; })[0] || mine.filter(function (x) { return x.best; })[0] || mine[0] || null;
+  var order = cur ? slotsOf(inGrp(R.all, sel.g)) : [], pos = cur ? order.indexOf(cur.slot) : -1, scr = cur ? cur.slot : "";
+  var openPl = function (slot, k, g) {
+    var m = keep.current; m.top = body.current ? body.current.scrollTop : 0; m.el = document.activeElement; m.at = Date.now();
+    setSel({ slot: slot, k: k, dir: "in", g: g || "all" });
+  };
+  var closePl = function () { keep.current.at = Date.now(); setSel(null); };
+  var move = function (n) { var to = order[pos + n]; if (!to || busy) return; keep.current.at = Date.now(); setSel({ slot: to, k: 0, dir: n > 0 ? "next" : "prev", g: sel.g }); };
+  var pickK = function (k) { keep.current.at = Date.now(); setSel({ slot: sel.slot, k: k, dir: sel.dir, g: sel.g }); };
+  var jump = function () {
+    setShowAll(true);
+    later(function () { var b = body.current, a = all.current; if (b && a) b.scrollTo({ top: b.scrollTop + a.getBoundingClientRect().top - b.getBoundingClientRect().top - 10, behavior: reduced() ? "auto" : "smooth" }); });
+  };
+  /* 돌린 뒤 그 선수의 바꿀 칸이 없어져 목록으로 온 것이면 고른 것도 지운다 — 나중에 저절로 다시 열리지 않게 */
+  useEffect(function () { if (sel && !scr) setSel(null); }, [sel, scr]);
+  /* 선수 화면은 맨 위부터, 목록으로 돌아오면 보던 자리부터 */
+  useLayoutEffect(function () {
+    var m = keep.current, was = m.was, b = body.current;
+    if (scr === was) return;
+    m.was = scr; m.seen = true;
+    if (b) b.scrollTop = scr ? 0 : m.top;
+    var f = scr ? (was ? null : backBtn.current) : m.el;
+    if (f && f !== document.body && document.contains(f)) f.focus({ preventScroll: true });
+  }, [scr]);
+
   useEffect(function () {
-    var esc = function (e) { if (e.key === "Escape") { if (!st) p.onClose(); } };
+    var esc = function (e) { if (e.key !== "Escape" || st) return; if (scr) closePl(); else p.onClose(); };
     window.addEventListener("keydown", esc);
     return function () { window.removeEventListener("keydown", esc); };
-  }, [st, p.onClose]);
+  }, [st, scr, p.onClose]);
 
   var roll = function (op) {
-    if (left <= 0) return;
+    /* 빨리 두 번 누르면 막 바뀐 화면의 전구가 이어서 눌린다 — 화면을 바꾼 직후에는 돌리지 않는다 */
+    if (left <= 0 || Date.now() - keep.current.at < 400) return;
     var list = op.list;
     setSt({ op: op, res: list[Math.floor(Math.random() * list.length)], id: Date.now() });
   };
   var next = function () {
     var a = st; if (!a) return;
     setSt(null);
+    /* 선수 화면에서 돌렸으면 그 선수로 돌아가 다음으로 나은 칸을 고른다. 마지막이면 결과 모음으로 */
+    if (sel) setSel(left > 1 ? { slot: sel.slot, k: 0, dir: "in", g: sel.g } : null);
     redo(function () { setOver(bulb.applyTo(X, a.op.slot, a.op.k, a.res.put)); });
     setLog(log.concat([{ who: a.op.card.pl.name, slot: a.op.slot, from: a.op.cur.name, to: a.res.name, cat: a.op.card.cat, d: a.res.d, kind: a.res.kind }]));
   };
-  var reset = function () { setSt(null); setLog([]); if (Object.keys(over).length) redo(function () { setOver({}); }); else if (body.current) body.current.scrollTop = 0; };
-  /* 폰 뒤로 가기 — 돌리는 무대에서는 결과를 받아들이고 추천으로, 추천에서는 창을 닫는다(바깥 useBackClose) */
+  var reset = function () { setSt(null); setLog([]); keep.current.top = 0; if (Object.keys(over).length) redo(function () { setOver({}); }); else if (body.current) body.current.scrollTop = 0; };
+  /* 폰 뒤로 가기 — 무대에서는 결과를 받아들이고 앞 화면으로, 선수 화면에서는 목록으로, 목록에서는 창을 닫는다(바깥 useBackClose) */
+  useBackClose(!!scr, closePl);
   useBackClose(!!st, next);
   useEffect(function () { R.top.forEach(function (op) { op.list.forEach(function (x) { preload(iconOf(x.name, op.card.cat)); }); }); }, [R]);
   var cnt = function (k) { return log.filter(function (x) { return x.kind === k; }).length; };
-  var out = left <= 0;
+  var opened = showAll === null ? !R.top.length : showAll, rows = inGrp(R.all, grp);
+  /* 목록에 없는 선수 — 찾다가 헷갈리지 않게 이름과 까닭을 적는다 */
+  var names = function (slots) { return slots.filter(function (s) { return grp === "all" || grpOf(s) === grp; }).map(function (s) { return X.P[s].name; }).join(" · "); };
+  var noBulb = names(R.none), noSkill = names(X.filled.filter(function (s) { return [1, 2, 3].some(function (k) { return !X.P[s]["skill" + k]; }); }));
+  var logBox = log.length > 0 && (
+    <div className={"bs-log" + (out ? " bs-logend" : "")}>
+      {out && (<div className="bs-sum">
+        <span>{"4번 돌린 결과"}</span><b className={gain >= 0 ? "bs-plus" : "bs-minus"}>{"TOTAL " + sg(gain)}</b>
+        <small>{"대박 " + cnt("jackpot") + " · 이득 " + cnt("up") + (cnt("same") ? " · 그대로 " + cnt("same") : "") + " · 손해 " + cnt("down")}</small>
+      </div>)}
+      <ol>{log.map(function (x, i) {
+        return (<li key={i}><i>{i + 1}</i><img src={iconOf(x.to, x.cat)} alt="" /><span>{x.who}<small>{nm(x.from) + " → "}<b>{nm(x.to)}</b></small></span><em style={{ color: x.kind === "down" ? "var(--bs-minus)" : KIND[x.kind].c }}>{sg(x.d)}</em></li>);
+      })}</ol>
+      <button className="bs-ghost" onClick={reset}>{"처음부터 다시"}</button>
+    </div>);
 
   return (
     <div className="bs-back" onClick={st || log.length ? undefined : p.onClose}>
       <style>{CSS}</style>
-      <div className={"bs-box" + (mob ? " bs-mob" : "")} role="dialog" aria-modal="true" aria-label="전구갈이 추천" onClick={function (e) { e.stopPropagation(); }}>
+      <div className={"bs-box" + (mob ? " bs-mob" : st || scr ? " bs-tall" : "")} role="dialog" aria-modal="true" aria-label="전구갈이 추천" onClick={function (e) { e.stopPropagation(); }}>
         <header className="bs-head">
           <div>
             <h2>{"💡 전구갈이 추천"}</h2>
@@ -408,19 +547,26 @@ function BulbBody(p) {
           </div>
         </div>
 
+        {cur && (
+          <nav className="bs-nav" aria-label="선수 이동">
+            <button ref={backBtn} className="bs-navb" onClick={closePl}>{"‹ 목록으로"}</button>
+            <span>
+              <button className="bs-navb" disabled={busy || pos <= 0} onClick={function () { move(-1); }} aria-label="이전 선수">{"‹"}</button>
+              <b>{(sel.g === "all" ? "" : GRP.filter(function (g) { return g[0] === sel.g; })[0][1] + " ") + (pos + 1) + " / " + order.length}</b>
+              <button className="bs-navb" disabled={busy || pos >= order.length - 1} onClick={function () { move(1); }} aria-label="다음 선수">{"›"}</button>
+            </span>
+          </nav>)}
+
         <div className="bs-body" ref={body}>
-          {log.length > 0 && (
-            <div className={"bs-log" + (out ? " bs-logend" : "")}>
-              {out && (<div className="bs-sum">
-                <span>{"4번 돌린 결과"}</span><b className={gain >= 0 ? "bs-plus" : "bs-minus"}>{"TOTAL " + sg(gain)}</b>
-                <small>{"대박 " + cnt("jackpot") + " · 이득 " + cnt("up") + (cnt("same") ? " · 그대로 " + cnt("same") : "") + " · 손해 " + cnt("down")}</small>
-              </div>)}
-              <ol>{log.map(function (x, i) {
-                return (<li key={i}><i>{i + 1}</i><img src={iconOf(x.to, x.cat)} alt="" /><span>{x.who}<small>{nm(x.from) + " → "}<b>{nm(x.to)}</b></small></span><em style={{ color: x.kind === "down" ? "var(--bs-minus)" : KIND[x.kind].c }}>{sg(x.d)}</em></li>);
-              })}</ol>
-              <button className="bs-ghost" onClick={reset}>{"처음부터 다시"}</button>
-            </div>
-          )}
+          {cur && !busy && (
+            <PlayerView key={cur.slot} op={cur} ops={mine} dir={sel.dir} mobile={mob} light={p.light} photoOf={p.photoOf} onRoll={roll} onSkill={pickK}
+              rank={R.top.indexOf(cur) >= 0 ? MEDAL[R.top.indexOf(cur)] + " 추천" : "기댓값 " + R.all.length + "칸 중 " + (R.all.indexOf(cur) + 1) + "번째"} />)}
+          {busy && cur && <p className="bs-wait" role="status"><Bulb size={62} state="dying" /><span>{"다시 계산하고 있어요…"}</span></p>}
+          {cur && logBox}
+
+          {/* 선수 화면을 보는 동안에는 숨기기만 한다 — 펼쳐 둔 것과 보던 자리가 그대로 남게 */}
+          <div className={"bs-list" + (keep.current.seen ? " bs-mv-back" : "")} style={cur ? { display: "none" } : undefined}>
+          {!cur && logBox}
 
           {busy && <p className="bs-wait" role="status"><Bulb size={62} state="dying" /><span>{out ? "정리하고 있어요…" : "다음 추천을 계산하고 있어요…"}</span></p>}
           {!busy && !out && (!X.ok
@@ -428,36 +574,36 @@ function BulbBody(p) {
             : X.ready.length === 0
             ? <p className="bs-empty">{"스킬 3개를 다 넣은 선수가 없어요. '내 선수'에서 스킬을 먼저 넣어 주세요."}</p>
             : (<React.Fragment>
+              {R.top.length > 0 && <div className="bs-jump"><b>{"추천 " + R.top.length + "명"}</b><button className="bs-link" onClick={jump}>{"다른 선수 고르기 ↓"}</button></div>}
               {X.ready.length < X.filled.length && <p className="bs-partial">{"스킬을 다 넣은 " + X.ready.length + "명만 봤어요."}</p>}
               {R.top.map(function (op, i) {
-                return <Pick key={op.slot + op.k + op.cur.name} op={op} i={i} mobile={mob} light={p.light} photoOf={p.photoOf} onRoll={roll} />;
+                return <Pick key={op.slot + op.k + op.cur.name} op={op} ops={R.all.filter(function (x) { return x.slot === op.slot; })} i={i} mobile={mob} light={p.light} photoOf={p.photoOf} onRoll={roll} onOpen={openPl} />;
               })}
               {R.top.length < 3 && (
                 <div className="bs-none"><b>{R.top.length ? (R.top.length + 1) + "순위부터는 추천할 카드가 없어요" : log.length ? "여기서 멈추는 게 좋아요" : "지금은 추천할 카드가 없어요"}</b>
-                  <span>{WHY[R.why] + (R.next ? " 다음 후보는 " + R.next.card.pl.name + " " + nm(R.next.cur.name) + " " + sg(R.next.ev) : "")}</span></div>)}
+                  <span>{WHY[R.why]}</span>
+                  {R.next && <button className="bs-link" onClick={function () { openPl(R.next.slot, R.next.k); }}>{"다음 후보 " + R.next.card.pl.name + " " + nm(R.next.cur.name) + " " + sg(R.next.ev) + " ›"}</button>}</div>)}
             </React.Fragment>))}
 
           {!busy && !out && R.all.length > 0 && (
-            <div className="bs-all">
-              <button className="bs-allbtn" aria-expanded={showAll} onClick={function () { setShowAll(!showAll); }}>{(showAll ? "▴ " : "▾ ") + "바꿀 수 있는 칸 모두 보기 (" + R.all.length + "칸)"}</button>
-              {showAll && (
-                <div className="bs-tw"><table>
-                  <thead><tr><th>{"선수"}</th><th>{"바꿀 스킬"}</th><th>{"가중치"}</th><th>{"점수 차"}</th><th>{"TOTAL"}</th><th>{"오를 확률"}</th><th /></tr></thead>
-                  <tbody>{R.all.map(function (op) {
-                    var t = R.top.indexOf(op);
-                    return (<tr key={op.slot + op.k} className={t >= 0 ? "bs-top" : ""}>
-                      <td><b>{op.card.pl.name}</b><small>{op.slot + " · " + op.card.nMajor + "메이저"}</small></td>
-                      <td>{nm(op.cur.name)}<small>{"Lv" + op.cur.lv + " · " + op.cur.score.toFixed(1) + "점"}</small></td>
-                      <td>{"×" + op.w.toFixed(2)}<small>{op.card.w.label}</small></td>
-                      <td>{sg(op.diff)}</td>
-                      <td className={op.ev >= 0 ? "bs-plus" : "bs-minus"}><b>{sg(op.ev)}</b></td>
-                      <td>{pc(op.pUp)}</td>
-                      <td><button className="bs-mini" onClick={function () { roll(op); }}>{"돌리기"}</button></td>
-                    </tr>);
-                  })}</tbody></table></div>)}
+            <div className="bs-all" ref={all}>
+              <button className="bs-allbtn" aria-expanded={opened} onClick={function () { setShowAll(!opened); }}>{(opened ? "▴ " : "▾ ") + "다른 선수 고르기 (" + slotsOf(R.all).length + "명 · " + R.all.length + "칸)"}</button>
+              {opened && (<React.Fragment>
+                <div className="bs-flt" role="group" aria-label="보직">
+                  {GRP.map(function (g) {
+                    var n = inGrp(R.all, g[0]).length;
+                    return <button key={g[0]} aria-pressed={grp === g[0]} disabled={!n} onClick={function () { setGrp(g[0]); }}>{g[1]}<small>{n}</small></button>;
+                  })}
+                </div>
+                <p className="bs-hint">{"선수를 누르면 그 선수 화면이 열려요. '돌리기'는 바로 돌려요."}</p>
+                <Rows list={rows} top={R.top} onOpen={function (slot, k) { openPl(slot, k, grp); }} onRoll={roll} />
+                {noBulb && <p className="bs-hint">{"바꿀 수 있는 메이저가 없는 선수: " + noBulb}</p>}
+                {noSkill && <p className="bs-hint">{"스킬 3개를 다 안 넣은 선수: " + noSkill}</p>}
+              </React.Fragment>)}
             </div>)}
 
           <p className="bs-foot">{"기댓값은 나올 수 있는 스킬을 하나씩 넣어 덱 TOTAL을 다시 계산한 평균이에요. 타순 · 투수 역할 가중치, 이 자리 포특, 타순 스킬, 발사각, 팀 버프가 들어가요. 모든 메이저가 같은 확률로 나오고 스킬 레벨은 그대로라고 봤어요. 게임에서 바꾼 뒤 덱에 새 스킬을 넣고 다시 열면 다음 추천이 나와요. 공지 일정표로는 스킬 마블이 12월 2일부터 22일까지예요."}</p>
+          </div>
         </div>
 
         {st && <Stage key={st.id} op={st.op} res={st.res} total={X0.total + gain} left={left} mobile={mob} photoOf={p.photoOf} tierOf={view.tierOf} onNext={next} onReset={reset} />}
@@ -471,11 +617,12 @@ var CSS = "\
 .light .bs-back{--bs-plus:#1b7f3b;--bs-minus:#c0392b;--bs-gold:#b45309;}\
 .bs-box,.bs-box *{box-sizing:border-box;}\
 .bs-box{position:relative;display:flex;flex-direction:column;width:100%;max-width:640px;max-height:min(920px,calc(100vh - 36px));background:linear-gradient(var(--card),var(--card)),var(--bg);border:1px solid var(--bd);border-radius:16px;overflow:hidden;color:var(--t1);font-size:14px;line-height:1.5;word-break:keep-all;overflow-wrap:anywhere;box-shadow:0 24px 70px rgba(0,0,0,.55);}\
+.bs-box.bs-tall{min-height:min(780px,calc(100vh - 36px));}\
 .bs-box.bs-mob{position:fixed;inset:0;max-width:none;max-height:none;border:0;border-radius:0;padding-top:env(safe-area-inset-top,0px);}\
 .bs-box button{font-family:inherit;cursor:pointer;color:inherit;}\
 .bs-box button:focus-visible,.bs-box select:focus-visible{outline:2px solid var(--acc);outline-offset:2px;}\
 .bs-box img{-webkit-user-drag:none;user-select:none;}\
-.bs-plus{color:var(--bs-plus)!important;font-style:normal;}.bs-minus{color:var(--bs-minus)!important;font-style:normal;}\
+.bs-plus{color:var(--bs-plus)!important;font-style:normal;}.bs-minus{color:var(--bs-minus)!important;font-style:normal;}.bs-zero{color:var(--t2)!important;font-style:normal;}\
 .bs-dim{color:var(--t2);}\
 .bs-head{display:flex;justify-content:space-between;gap:12px;padding:14px 16px 10px;}\
 .bs-head h2{margin:0;font-size:18px;font-weight:800;letter-spacing:-.01em;}\
@@ -491,8 +638,17 @@ var CSS = "\
 .bs-ch i{font-style:normal;font-size:19px;filter:drop-shadow(0 0 6px rgba(255,201,60,.75));}\
 .bs-ch small{font-size:10px;color:var(--t2);margin-top:2px;}\
 .bs-ch .bs-used i{filter:grayscale(1) brightness(.55);}.bs-ch .bs-used small{opacity:.5;}\
-.bs-body{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:12px 16px 18px;display:flex;flex-direction:column;gap:12px;}\
-.bs-body>*{flex:none;}\
+.bs-body{flex:1;min-height:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;padding:12px 16px 18px;display:flex;flex-direction:column;gap:12px;}\
+.bs-list{display:flex;flex-direction:column;gap:12px;}\
+.bs-body>*,.bs-list>*{flex:none;}\
+.bs-nav{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px;border-bottom:1px solid var(--bd);}\
+.bs-nav>span{display:flex;align-items:center;gap:4px;}\
+.bs-nav b{min-width:54px;text-align:center;font-size:13px;font-variant-numeric:tabular-nums;white-space:nowrap;}\
+.bs-navb{min-width:40px;min-height:36px;padding:4px 10px;border:1px solid var(--bd);border-radius:9px;background:var(--inner);font-size:13.5px;font-weight:700;white-space:nowrap;}\
+.bs-nav>span .bs-navb{padding:0 0 4px;font-size:27px;font-weight:500;line-height:1;}\
+.bs-navb:disabled{opacity:.35;cursor:default;}\
+.bs-mv-in{animation:bsMvN .26s cubic-bezier(.2,.8,.3,1) both;}.bs-mv-next{animation:bsMvN .22s cubic-bezier(.2,.8,.3,1) both;}.bs-mv-prev,.bs-mv-back{animation:bsMvP .22s cubic-bezier(.2,.8,.3,1) both;}\
+@keyframes bsMvN{from{opacity:0;transform:translateX(34px)}to{opacity:1;transform:none}}@keyframes bsMvP{from{opacity:0;transform:translateX(-34px)}to{opacity:1;transform:none}}\
 .bs-mob .bs-body{padding-bottom:calc(20px + env(safe-area-inset-bottom,0px));}\
 .bs-card{border:1px solid var(--bd);border-radius:14px;background:var(--inner);overflow:hidden;}\
 .bs-card0{border-color:rgba(255,201,60,.5);}\
@@ -500,7 +656,13 @@ var CSS = "\
 .bs-chead{display:flex;align-items:center;gap:11px;padding-top:12px;}\
 .bs-photo{flex:none;display:block;border:1.5px solid;border-radius:8px;overflow:hidden;position:relative;}\
 .bs-photo img{position:absolute;left:50%;top:4%;height:150%;width:auto;max-width:none;transform:translateX(-50%);}\
+.bs-card>.bs-go{width:100%;margin:0;padding:12px 14px 4px;border:0;background:none;text-align:left;transition:background .15s;}\
+.bs-arw{font-style:normal;font-weight:700;color:var(--t2);margin-left:4px;}\
+.bs-pv{border-color:var(--ct);background:linear-gradient(180deg,color-mix(in srgb,var(--ct) 13%,transparent),transparent 200px),var(--inner);}\
+.bs-pv .bs-name{font-size:22px;}.bs-pv .bs-name small{font-size:13px;}.bs-pv .bs-sub{font-size:13px;}.bs-pv .bs-rank{font-size:12.5px;color:var(--bs-gold);}\
+.bs-pv .bs-ev b{font-size:34px;}.bs-pv .bs-photo{border-radius:11px;}.bs-pv .bs-row{margin-top:10px;}\
 .bs-who{flex:1;min-width:0;}\
+.bs-rank,.bs-sub{display:block;}\
 .bs-rank{font-size:11.5px;font-weight:800;color:var(--bs-gold);}\
 .bs-card1 .bs-rank,.bs-card2 .bs-rank{color:var(--t2);}\
 .bs-name{font-size:17px;font-weight:800;line-height:1.25;display:flex;flex-wrap:wrap;align-items:baseline;gap:0 7px;}\
@@ -512,10 +674,13 @@ var CSS = "\
 .bs-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:6px;margin-bottom:6px;align-items:start;}\
 .bs-slot{display:flex;flex-direction:column;align-items:center;min-width:0;padding:0 2px 8px;border:1px solid transparent;border-radius:12px;background:none;text-align:center;}\
 .bs-hot{border-color:rgba(255,201,60,.35);background:rgba(255,201,60,.05);transition:background .2s,border-color .2s;}\
-.bs-hot:hover{background:rgba(255,201,60,.13);border-color:rgba(255,201,60,.8);}\
+@media (hover:hover){.bs-hot:hover{background:rgba(255,201,60,.13);border-color:rgba(255,201,60,.8);}.bs-can:hover{border-color:rgba(127,140,160,.55);background:rgba(127,140,160,.1);}.bs-card>.bs-go:hover,.bs-li>.bs-lm:hover{background:rgba(127,140,160,.12);}.bs-navb:hover:not(:disabled),.bs-mini:hover:not(:disabled){border-color:var(--t2);}}\
 .bs-sn{margin-top:5px;font-size:13px;font-weight:700;line-height:1.25;word-break:keep-all;}\
 .bs-sv{font-size:11.5px;color:var(--t2);font-variant-numeric:tabular-nums;}.bs-sv b{color:var(--t1);}\
 .bs-tap{margin-top:5px;padding:3px 10px;border-radius:20px;background:var(--acc);color:var(--acc-ink);font-size:11.5px;font-weight:800;}\
+.bs-tap.bs-alt{background:transparent;color:var(--t1);border:1px solid var(--t2);padding:2px 9px;white-space:nowrap;}.bs-alt b{margin-left:5px;font-family:var(--m);}\
+.bs-cant{margin-top:7px;font-size:11.5px;color:var(--t2);}\
+.bs-no{margin-top:0;margin-bottom:8px;padding:7px 11px;border-radius:9px;border:1px dashed var(--bd);font-size:12.5px;color:var(--t2);}\
 .bs-bulb{position:relative;display:block;width:var(--s);height:calc(var(--s)*1.28 + 12px);--g:255,213,79;--a:.5;flex:none;}\
 .bs-wire{position:absolute;left:50%;top:0;width:2px;height:15px;margin-left:-1px;background:var(--t2);opacity:.55;}\
 .bs-svg{position:absolute;left:0;top:12px;width:100%;height:calc(var(--s)*1.28);overflow:visible;}\
@@ -540,7 +705,7 @@ var CSS = "\
 .bs-fc b{font-family:var(--m);font-size:17px;line-height:1.35;font-variant-numeric:tabular-nums;}\
 .bs-fc span{font-size:10.5px;color:var(--t2);line-height:1.3;word-break:keep-all;}\
 .bs-fw{border-color:rgba(79,195,247,.45);}.bs-fw b{color:var(--vf-info);}\
-.bs-ft{border-color:rgba(111,208,140,.5);}.bs-ft b{color:var(--bs-plus);}\
+.bs-ft{border-color:rgba(111,208,140,.5);}.bs-ft b{color:var(--bs-plus);}.bs-ft.bs-ftn{border-color:var(--bd);}\
 .bs-fo{font-style:normal;font-weight:800;align-self:center;color:var(--t2);font-size:15px;}\
 .bs-pt{font-size:12.5px;margin-bottom:9px;}\
 .bs-pthead{display:flex;flex-wrap:wrap;align-items:center;gap:5px 7px;}\
@@ -572,7 +737,7 @@ var CSS = "\
 .bs-note,.bs-foot,.bs-partial{margin:8px 0 0;font-size:12px;color:var(--t2);}\
 .bs-foot{border-top:1px solid var(--bd);padding-top:10px;margin-top:2px;}\
 .bs-none{padding:12px 14px;border:1px dashed var(--bd);border-radius:12px;font-size:13px;display:flex;flex-direction:column;gap:2px;}\
-.bs-none span{color:var(--t2);}\
+.bs-none span{color:var(--t2);}.bs-none .bs-link{align-self:flex-start;text-align:left;}\
 .bs-wait{display:flex;flex-direction:column;align-items:center;gap:10px;margin:0;padding:26px 10px 34px;color:var(--t2);}\
 .bs-empty{padding:24px 10px;text-align:center;color:var(--t2);}\
 .bs-log{border:1px solid var(--bd);border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:8px;align-items:stretch;}\
@@ -590,12 +755,22 @@ var CSS = "\
 .bs-main{border:0;background:linear-gradient(135deg,#FFE08A,#FFC93C);color:#1a1300!important;box-shadow:0 4px 16px rgba(255,201,60,.35);}\
 .bs-ghost{border:1px solid var(--bd);background:transparent;color:var(--t2)!important;}\
 .bs-allbtn{width:100%;border:1px solid var(--bd);background:var(--inner);border-radius:10px;padding:10px;font-size:13px;font-weight:700;min-height:42px;}\
-.bs-tw{overflow-x:auto;margin-top:8px;border:1px solid var(--bd);border-radius:10px;}\
-.bs-tw table{border-collapse:collapse;width:100%;font-size:12.5px;white-space:nowrap;}\
-.bs-tw th,.bs-tw td{padding:6px 9px;text-align:left;border-bottom:1px solid var(--bd);font-variant-numeric:tabular-nums;}\
-.bs-tw th{font-size:11px;color:var(--t2);font-weight:700;}\
-.bs-tw td small{display:block;font-size:11px;color:var(--t2);}\
-.bs-tw tr.bs-top td{background:rgba(255,201,60,.08);}\
+.bs-flt{display:flex;gap:6px;margin-top:8px;}\
+.bs-flt button{flex:1 1 0;min-width:0;min-height:38px;padding:4px 2px;border:1px solid var(--bd);border-radius:9px;background:transparent;font-size:13px;font-weight:700;color:var(--t2);}\
+.bs-flt small{margin-left:4px;font-size:11px;font-weight:400;font-variant-numeric:tabular-nums;}\
+.bs-flt button[aria-pressed=true]{border-color:var(--acc);color:var(--acc);}.bs-flt button:disabled{opacity:.4;cursor:default;}\
+.bs-jump{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:-4px 2px;font-size:13px;}\
+.bs-hint{margin:8px 0 0;font-size:12px;color:var(--t2);}\
+.bs-ls{margin-top:8px;border:1px solid var(--bd);border-radius:10px;overflow:hidden;font-size:13px;line-height:1.35;font-variant-numeric:tabular-nums;}\
+.bs-li{display:flex;align-items:center;gap:6px;padding-right:8px;}\
+.bs-li+.bs-li{border-top:1px solid var(--bd);}\
+.bs-li.bs-top{background:rgba(255,201,60,.08);}\
+.bs-lm{flex:1;min-width:0;display:grid;grid-template-columns:minmax(0,1.05fr) 30px minmax(0,1.25fr) minmax(0,1fr) 44px 50px 54px;grid-template-areas:'n c k w d e p';align-items:center;gap:0 8px;padding:7px 0 7px 10px;border:0;background:none;text-align:left;font-size:inherit;line-height:inherit;font-variant-numeric:inherit;}\
+.bs-lm small{display:block;font-size:11px;font-weight:400;color:var(--t2);}\
+.bs-lc{grid-area:c;width:30px;height:30px;}.bs-ln{grid-area:n;}.bs-lk{grid-area:k;}.bs-lw{grid-area:w;}.bs-ld{grid-area:d;}.bs-le{grid-area:e;font-size:14px;}.bs-lp{grid-area:p;}\
+.bs-ln,.bs-lk,.bs-lw{min-width:0;}\
+.bs-li .bs-lm:focus-visible,.bs-card .bs-go:focus-visible{outline-offset:-2px;}\
+.bs-lh{font-size:11px;font-weight:700;color:var(--t2);}.bs-lh .bs-lk{grid-column:2/4;}.bs-lh .bs-le{font-size:11px;}.bs-lh .bs-lm{padding-top:6px;padding-bottom:6px;}.bs-lh .bs-mini{visibility:hidden;min-height:0;padding-top:0;padding-bottom:0;}\
 .bs-stage{position:absolute;inset:0;z-index:5;overflow:hidden;overflow:clip;color:#e6edf3;background:radial-gradient(circle at 50% 36%,#1d2635,#0b0f16 68%);transition:background .5s;--t1:#e6edf3;--t2:#9aa5b5;--bd:rgba(255,255,255,.14);--bs-plus:#6FD08C;--bs-minus:#F08A84;}\
 .bs-stin{position:absolute;inset:0;z-index:1;overflow-y:auto;display:flex;flex-direction:column;align-items:center;padding:calc(14px + env(safe-area-inset-top,0px)) 14px calc(18px + env(safe-area-inset-bottom,0px));}\
 .bs-stin::before,.bs-stin::after{content:'';flex:1 1 0;}\
@@ -648,6 +823,16 @@ var CSS = "\
 .bs-ft{flex-basis:100%;flex-direction:row;align-items:baseline;gap:9px;flex-wrap:wrap;}.bs-fx>.bs-fo:nth-last-child(2){display:none;}\
 .bs-ev b{font-size:23px;}.bs-tot b{font-size:20px;}\
 .bs-ends .bs-link{margin-left:0;}\
+.bs-card>.bs-go{padding:11px 11px 4px;}\
+.bs-pv .bs-chead{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;}.bs-pv .bs-photo{grid-row:1/3;}.bs-pv .bs-who{align-self:end;}\
+.bs-pv .bs-ev{align-self:start;display:flex;align-items:baseline;gap:8px;text-align:left;}.bs-pv .bs-ev b{font-size:26px;}.bs-pv .bs-name{font-size:20px;}\
+.bs-li.bs-lh{display:none;}.bs-lh+.bs-li{border-top:0;}\
+.bs-lm{grid-template-columns:34px auto minmax(0,1fr) auto;grid-template-areas:'c n n e' 'c k k p' 'c d w w';gap:1px 6px;padding:8px 0 8px 9px;}\
+.bs-lc{width:34px;height:34px;margin-right:2px;}.bs-le{font-size:16px;line-height:1.2;}\
+.bs-le,.bs-lp{text-align:right;}.bs-lp,.bs-ld,.bs-lw{font-size:11.5px;color:var(--t2);}\
+.bs-lp::before{content:'오름 ';}.bs-ld::before{content:'점수 차 ';}\
+.bs-lm small{display:inline;margin-left:5px;font-size:11.5px;white-space:nowrap;}\
 .bs-rn{font-size:25px;}}\
+@media (max-width:350px){.bs-tap.bs-alt{padding:2px 5px;font-size:10.5px;}.bs-alt b{margin-left:3px;}.bs-li{gap:4px;padding-right:6px;}.bs-li .bs-mini{padding-left:7px;padding-right:7px;}}\
 @media (prefers-reduced-motion:reduce){.bs-box *{animation:none!important;transition:none!important;}}\
 ";

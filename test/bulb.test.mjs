@@ -154,6 +154,24 @@ console.log('\n[8. 추천 순서]');
   const RM = bulb.recommend(ctx(many));
   ok('최대 3명 · 카드마다 가장 이득인 칸 하나 · 기댓값 순', RM.top.length === 3 && new Set(RM.top.map((x) => x.slot)).size === 3 && RM.top.every((x, i) => !i || x.ev <= RM.top[i - 1].ev) && RM.top.every((x) => x.ev === Math.max(...RM.all.filter((y) => y.slot === x.slot).map((y) => y.ev))), RM.top.map((x) => [x.slot, x.k, x.ev]));
   ok('선발의 0점 스킬은 타자의 0점 스킬보다 위 (가중치가 커서)', RM.top[0].slot === 'SP1', RM.top.map((x) => [x.slot, x.ev]));
+
+  /* 선수 화면 — 칸마다 1 ~ 3순위에 없는 까닭 (12-01) */
+  const why = (r) => r.all.every((x) => r.top.includes(x) ? x.no === '' : x.lead ? x.no === 'lead' : x.ev <= -0.05 ? x.no === 'loss' : x.ev < BULB.minGain ? x.no === 'small' : !x.best ? x.no === 'other' : ['', 'normal', 'major3'].includes(x.no));
+  ok('추천 칸은 까닭이 비어 있고, 나머지는 손해 · 1점 미만 · 같은 선수의 더 나은 칸으로 나뉜다', [RN, R, RM].every(why) && RN.all.some((x) => x.no === 'loss') && RM.all.some((x) => x.no === ''), [RN, R, RM].map((r) => [...new Set(r.all.map((x) => x.no))]));
+  const two = deck({ '1B': bat('1B', ['리그의강자', '저니맨', '빠른발']) }), r2 = bulb.recommend(ctx(two)), sec = r2.all.find((x) => x.slot === '1B' && !x.best && x.ev >= 1);
+  ok('같은 선수에게 더 나은 칸이 있으면 그렇게 알린다', sec && sec.no === 'other' && r2.all.filter((x) => x.slot === '1B' && x.best).length === 1, r2.all.filter((x) => x.slot === '1B').map((x) => [x.cur.name, x.ev, x.no]));
+  const low = bulb.recommend(ctx(deck({ '1B': bat('1B', ['컨택트히터(타순X)', '타선연결', '빠른발']) }))).all.find((x) => x.slot === '1B' && x.best);
+  ok('스킬이 아쉬운 2메이저는 일반 스킬 변경이 먼저라고 알린다', low.ev >= 1 && low.no === 'normal', [low.ev, low.card.pct, low.no]);
+  /* 3메이저 셋이 자리를 채워 더 이득인 2메이저가 밀린 덱 */
+  const m3 = { DH: bat('DH', ['정밀타격', '워크에식', '승부사']), SS: bat('SS', ['정밀타격', '워크에식', '승부사']), CF: bat('CF', ['정밀타격', '워크에식', '승부사']), '1B': bat('1B', ['정밀타격', '타선연결', '빠른발'], { s1Lv: 10, s2Lv: 10, s3Lv: 6, sLvManual: true }) };
+  const r3 = bulb.recommend(ctx(deck(m3))), p2 = r3.all.find((x) => x.slot === '1B' && x.best);
+  ok('더 이득인 2메이저가 3메이저에 밀렸으면 그렇게 알린다', r3.top.length === 3 && r3.top.every((x) => x.card.nMajor === 3) && p2.card.pct <= 10 && p2.ev > r3.top[2].ev && p2.no === 'major3', [r3.top.map((x) => [x.slot, x.ev]), p2.ev, p2.card.pct, p2.no]);
+  ok('포수리드 칸은 까닭이 포수리드', bulb.recommend(ctx(deck({ C: bat('C', ['정밀타격', '포수리드', '저니맨']) }))).all.find((x) => x.cur.base === '포수리드').no === 'lead');
+  /* 목록에 없는 선수 — 메이저가 없거나 · 국대 스킬이거나 · 잠긴 칸뿐 */
+  const nd = deck({ RP5: pit('RP5', '중계', ['국대에이스(버프X)', '위기관리', '투쟁심'], { cardType: '국가대표' }), RP6: pit('RP6', '중계', ['저니맨', '위기관리', '평정심'], { cardType: '올스타' }) }), rn = bulb.recommend(ctx(nd));
+  ok('바꿀 메이저가 없는 선수를 따로 모은다', rn.none.join() === 'RP5,RP6' && !rn.all.some((x) => x.slot === 'RP5' || x.slot === 'RP6') && RN.none.length === 0, rn.none);
+  const solo = { P: { RP1: nd.P.RP5 }, sd: nd.sd, pick: (s) => (s === 'RP1' ? nd.P.RP5 : null) }, rs = bulb.recommend(ctx(solo));
+  ok('아무도 바꿀 메이저가 없으면 손해라고 하지 않고 그렇게 알린다', rs.why === 'none' && rs.all.length === 0 && rs.none.join() === 'RP1', [rs.why, rs.all.length, rs.none]);
 }
 
 console.log('\n[9. 이어서 돌리기 — 사본에만]');
@@ -198,6 +216,10 @@ console.log('\n[11. 사이트 연결 · 단추가 사라지는 날]');
   ok('12월 22일 23시 59분까지 보이고, 23일 0시(한국 시각)에 사라진다', bulbOn && bulbOn(at('2026-12-22T23:59:59')) && !bulbOn(at('2026-12-23T00:00:00')) && !bulbOn(at('2027-03-01T00:00:00')));
   ok('창에는 덱을 저장하는 함수를 넘기지 않는다', /<BulbSwapView view=\{bulbView\} api=\{bulbApi\(\)\} photoOf=\{bulbPhoto\} mobile=\{mob\} onClose=\{bulbClose\} \/>/.test(src) && !/save|supabase|localStorage/i.test(ui.replace(/덱 저장 함수/g, '').replace(/save\(\);|g\.save\(\)/g, '')));
   ok('선수 사진은 야구장 카드와 같은 전체 목록에서 찾는다 (막 연 직후에도 빠지지 않게)', /var bulbPhoto = function \(pl\) \{ return pickedPhoto\(pl\) \|\| getPhotoUrl\(pl\.name, pl\.team\); \};/.test(src));
+  const gf = /function grpOf\(slot\) \{[^}]+\}/.exec(ui), g = gf ? new Function('return ' + gf[0])() : () => '';
+  ok('목록 가려 보기 — 타자 9 · 선발 5 · 불펜(마무리 포함)', BATS.every((s) => g(s) === 'bat') && SPS.every((s) => g(s) === 'sp') && RPS.concat(['RP7', 'RP8', 'CP']).every((s) => g(s) === 'rp'));
+  const why = (n) => new Set([...(new RegExp('var ' + n + ' = \\{([\\s\\S]*?)\\n\\};').exec(ui) || ['', ''])[1].matchAll(/^  ([a-z0-9]+):/gm)].map((m) => m[1]));
+  ok('계산이 내는 까닭마다 보여 줄 말이 있다', ['lead', 'loss', 'small', 'other', 'normal', 'major3'].every((k) => why('NO').has(k) && calc.includes('"' + k + '"')) && ['small', 'normal', 'loss', 'none'].every((k) => why('WHY').has(k) && calc.includes('"' + k + '"')), [[...why('NO')], [...why('WHY')]]);
   ok('체험판 전용 도구가 남아 있지 않다', !/체험판 전용|나올 결과|기댓값만|바꿔 보기/.test(ui));
 }
 

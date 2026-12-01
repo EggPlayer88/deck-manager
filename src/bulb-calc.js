@@ -145,10 +145,11 @@ export function makeBulb(api, gradeOf) {
   /* 모든 후보 칸(기댓값 큰 순서) + 1 ~ 3순위.
      순서: 3메이저 카드(국대 등급도 메이저급으로 침) 먼저, 그 안에서 TOTAL 기댓값 순 → 모자라면 2메이저 (사용자 12-01 확정) */
   function recommend(X) {
-    if (!X.ok) return { top: [], all: [], why: "broken", next: null };
-    var all = [];
+    if (!X.ok) return { top: [], all: [], none: [], why: "broken", next: null };
+    var all = [], none = [];   /* none = 바꿀 수 있는 메이저가 하나도 없는 자리 (메이저가 없거나 · 국대 스킬이거나 · 잠긴 칸뿐) */
     X.ready.forEach(function (slot) {
-      var c = card(X, slot), ops = c.can.map(function (k) { return Object.assign(outcomes(X, slot, k), { card: c }); });
+      var c = card(X, slot); if (!c.can.length) none.push(slot);
+      var ops = c.can.map(function (k) { return Object.assign(outcomes(X, slot, k), { card: c }); });
       /* 포수의 포수리드는 추천하지 않는다(저장 덱 340벌에서 모두 손해). 투수가 덜 찬 덱은 사라질 버프가 작게 세어져 목록에서도 뺀다 */
       ops = ops.filter(function (op) { op.lead = slot === "C" && op.cur.base === "포수리드"; return !op.lead || X.pitFull; });
       ops.sort(function (a, b) { return a.lead !== b.lead ? (a.lead ? 1 : -1) : b.ev - a.ev; });
@@ -163,9 +164,17 @@ export function makeBulb(api, gradeOf) {
     var why = "";
     if (top.length < 3) {
       var rest = best.filter(function (x) { return top.indexOf(x) < 0; });
-      why = rest.some(function (x) { return x.ev >= BULB.minGain; }) ? "normal" : rest.some(function (x) { return x.ev > 0; }) ? "small" : "loss";
+      why = !all.length ? "none" : rest.some(function (x) { return x.ev >= BULB.minGain; }) ? "normal" : rest.some(function (x) { return x.ev > 0; }) ? "small" : "loss";
     }
-    return { top: top, all: all, why: why, next: best.filter(function (x) { return top.indexOf(x) < 0; })[0] || null };
+    /* 칸마다 1 ~ 3순위에 없는 까닭 — 선수 화면에 보여 준다 (12-01). 빈 값 = 추천 칸이거나, 순위에서 밀렸을 뿐인 칸
+       lead 포수리드 · loss 평균 손해(화면에 −0.1 이하로 보이는 것) · small 1점 미만 · other 같은 선수의 다른 칸이 나음 · normal 일반 스킬 변경 먼저 · major3 더 낮은 3메이저에 밀린 2메이저 */
+    all.forEach(function (x) {
+      var c = x.card;
+      x.no = top.indexOf(x) >= 0 ? "" : x.lead ? "lead" : x.ev <= -0.05 ? "loss" : x.ev < BULB.minGain ? "small" : !x.best ? "other"
+        : c.nMajor >= 3 ? "" : !(c.nMajor === 2 && c.pct !== null && c.pct <= BULB.twoMajorTop) ? "normal"
+        : top.some(function (t) { return t.card.nMajor >= 3 && t.ev < x.ev; }) ? "major3" : "";
+    });
+    return { top: top, all: all, none: none, why: why, next: best.filter(function (x) { return top.indexOf(x) < 0; })[0] || null };
   }
 
   /* 나온 스킬을 넣은 사본 — 덱은 건드리지 않는다 */
