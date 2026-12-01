@@ -7406,7 +7406,8 @@ function LineupPage(p) {
     setBulbView({ sd: sd, pick: function (slot) { if (!(slot in memo)) { var pl = byId(lm[slot]); memo[slot] = pl ? deckPl(mergePl(pl), sd) : null; } return memo[slot]; },
       tierOf: showTier ? function (t) { var x = rankTierOf(t, rows); return x.row ? x.row.n : rows[rows.length - 1].n + " 밖"; } : null });
   };
-  var bulbPhoto = function (pl) { var ph = getPhotos(pl.name, pl.team); return pickedPhoto(pl) || (ph && ph.length ? ph[0] : ""); };
+  /* 사진은 야구장 카드와 같은 전체 목록에서 — 표가 쓰는 getPhotos 는 선수마다 따로 채워져서, 막 연 직후에는 일부 선수 사진이 빌 수 있다 (12-01 배포 뒤 폰에서 확인) */
+  var bulbPhoto = function (pl) { return pickedPhoto(pl) || getPhotoUrl(pl.name, pl.team); };
   var bulbBtn = function (tight) {   /* tight — 폰에서 베스트 라인업 적용 중이면 아이콘만 */
     if (!bulbOn()) return null;
     var ok = !peakOn && lineupSlots.some(function (s) { return !!byId(lm[s]); });

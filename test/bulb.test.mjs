@@ -197,6 +197,7 @@ console.log('\n[11. 사이트 연결 · 단추가 사라지는 날]');
   ok('지금부터 바로 보인다 (이벤트 시작 전에도)', bulbOn && bulbOn(at('2026-12-01T12:00:00')) && bulbOn(at('2026-12-02T00:00:00')));
   ok('12월 22일 23시 59분까지 보이고, 23일 0시(한국 시각)에 사라진다', bulbOn && bulbOn(at('2026-12-22T23:59:59')) && !bulbOn(at('2026-12-23T00:00:00')) && !bulbOn(at('2027-03-01T00:00:00')));
   ok('창에는 덱을 저장하는 함수를 넘기지 않는다', /<BulbSwapView view=\{bulbView\} api=\{bulbApi\(\)\} photoOf=\{bulbPhoto\} mobile=\{mob\} onClose=\{bulbClose\} \/>/.test(src) && !/save|supabase|localStorage/i.test(ui.replace(/덱 저장 함수/g, '').replace(/save\(\);|g\.save\(\)/g, '')));
+  ok('선수 사진은 야구장 카드와 같은 전체 목록에서 찾는다 (막 연 직후에도 빠지지 않게)', /var bulbPhoto = function \(pl\) \{ return pickedPhoto\(pl\) \|\| getPhotoUrl\(pl\.name, pl\.team\); \};/.test(src));
   ok('체험판 전용 도구가 남아 있지 않다', !/체험판 전용|나올 결과|기댓값만|바꿔 보기/.test(ui));
 }
 
