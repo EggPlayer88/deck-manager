@@ -193,7 +193,7 @@ function RefreshBox(p) {
   var arrived = list.filter(function (r) { return r.status === "arrived"; })[0] || null;
   var last = list[0] || null;
   var cur = decks.filter(function (d) { return d.deckId === p.curDeckId; })[0] || null;
-  var canNew = decks.length < (p.deckMax || 7);
+  var canNew = decks.length < (p.deckMax || 10);
   var _t = useState(cur ? "deck" : "new"); var target = _t[0]; var setTarget = _t[1];
   var _m = useState(""); var memo = _m[0]; var setMemo = _m[1];
   var _b = useState(false); var busy = _b[0]; var setBusy = _b[1];
@@ -236,7 +236,7 @@ function RefreshBox(p) {
       <div role="radiogroup" aria-label="받을 곳" style={{ display: "grid", gap: 6 }}>
         {cur && (<label style={radioRow(tgt === "deck")}><input type="radio" checked={tgt === "deck"} onChange={function () { setTarget("deck"); }} style={{ width: 16, height: 16 }} />
           <span>{"지금 덱 "}<b>{deckName(decks, cur)}</b>{"에 덮어쓰기"}</span></label>)}
-        <label style={Object.assign(radioRow(tgt === "new"), canNew ? {} : { opacity: .5, cursor: "default" })} title={canNew ? "" : "덱이 " + (p.deckMax || 7) + "개라 새 덱을 더 만들 수 없어요"}>
+        <label style={Object.assign(radioRow(tgt === "new"), canNew ? {} : { opacity: .5, cursor: "default" })} title={canNew ? "" : "덱이 " + (p.deckMax || 10) + "개라 새 덱을 더 만들 수 없어요"}>
           <input type="radio" disabled={!canNew} checked={tgt === "new"} onChange={function () { setTarget("new"); }} style={{ width: 16, height: 16 }} />
           <span>{"새 덱으로 받기"}{!canNew && (<span style={{ color: "var(--td)", fontSize: 11.5 }}>{" — 덱이 가득 찼어요"}</span>)}</span></label>
       </div>
@@ -266,7 +266,7 @@ function ArrivedView(p) {
   var _e = useState(""); var err = _e[0]; var setErr = _e[1];
   var _b = useState(false); var busy = _b[0]; var setBusy = _b[1];
   var tdeck = decks.filter(function (d) { return d.deckId === row.deck_id; })[0] || null;
-  var canNew = decks.length < (p.deckMax || 7);
+  var canNew = decks.length < (p.deckMax || 10);
   var _m = useState(row.target === "deck" && tdeck ? "deck" : "new"); var mode = _m[0]; var setMode = _m[1];
   useEffect(function () {
     var alive = true;

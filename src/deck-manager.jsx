@@ -3521,6 +3521,9 @@ function Inp(p){
         <select value={p.value} onChange={function(e){p.onChange(e.target.value);}} style={{width:"100%",padding:"8px 10px",fontSize:15,background:"#1e293b",border:"1px solid #334155",borderRadius:6,color:"#e2e8f0",outline:"none",boxSizing:"border-box"}}>
           {p.options.map(function(o){return(<option key={o} value={o}>{o}</option>);})}
         </select>
+      ):p.type==="number"?(
+        <SignedNumInput value={p.value} onNum={p.onChange} ph={p.ph||""}
+          style={{width:"100%",padding:"8px 10px",fontSize:15,background:"#1e293b",border:"1px solid #334155",borderRadius:6,color:"#e2e8f0",outline:"none",boxSizing:"border-box"}} />
       ):(
         <input type={p.type||"text"} value={p.value} onChange={function(e){p.onChange(e.target.value);}} placeholder={p.ph||""}
           style={{width:"100%",padding:"8px 10px",fontSize:15,background:"#1e293b",border:"1px solid #334155",borderRadius:6,color:"#e2e8f0",outline:"none",boxSizing:"border-box"}} />
@@ -5475,6 +5478,33 @@ function touchInputFs(base) {
   try { return (typeof window !== "undefined" && window.matchMedia && window.matchMedia("(pointer: coarse)").matches) ? Math.max(16, base) : base; }
   catch (e) { return base; }
 }
+/* 0 을 글자로 보여 주는 숫자칸에 들어가면 값을 통째로 선택한다 — 바로 쓰면 0 을 덮어쓴다 (2026-11-30 고객센터 99621703).
+   전에는 0 의 왼쪽을 누르고 12 를 쓰면 120 이 저장됐다.
+   누른 자리에 커서가 놓이며 선택이 풀리는 브라우저가 있어 한 번 더 선택한다 (그새 값이 바뀌었으면 그대로 둔다).
+   이미 들어가 있는 칸을 다시 누르면 focus 가 없으니 원하는 자리에 커서를 둘 수 있다 */
+function numSelectOnFocus(e) {
+  var t = e.target, v0 = t.value;
+  var sel = function() { try { if (document.activeElement === t && t.value === v0) t.select(); } catch (x) { /* 선택만 못 할 뿐 */ } };
+  sel(); setTimeout(sel, 0);
+}
+/* 칸을 다 지우면 0 이 다시 채워져서 이어 쓰면 "07" 로 남는다 — 앞의 0 을 뗀다. 0.25 같은 소수는 그대로 둔다
+   (리액트는 "07" 과 7 을 같은 값으로 보아 칸을 안 고친다) */
+function numTrimZero(t) { if (/^0\d/.test(t.value)) t.value = t.value.replace(/^0+(?=\d)/, ""); }
+/* 음수도 쓰는 숫자칸 (관리자 잠재력 점수 C 등급 -5 · 발사각 -3) — 쓰는 동안은 글자를 그대로 둔다.
+   숫자로만 들고 있으면 "-" 만 쓴 순간 0 으로 바뀌어서 -5 가 5 로 저장됐다 (2026-11-30). "-" 만 있을 때는 저장하지 않는다.
+   n = 그 글자를 쓸 때 저장된 값 — 그새 다른 카드를 불러오는 등 값이 바뀌면 쓰던 글자를 버린다 (아이폰은 버튼을 눌러도 칸에서 안 나올 수 있다) */
+function SignedNumInput(p) {
+  var _d = useState(null); var draft = _d[0]; var setDraft = _d[1];
+  var cur = parseFloat(p.value) || 0;
+  return (<input type="number" step={p.step} placeholder={p.ph} value={draft && draft.n === cur ? draft.t : p.value} onFocus={numSelectOnFocus}
+    onChange={function(e) {
+      numTrimZero(e.target);
+      var v = e.target.value, bad = e.target.validity.badInput;
+      setDraft({ t: v, n: bad ? cur : (parseFloat(v) || 0) });
+      if (!bad) p.onNum(v);
+    }}
+    onBlur={function() { setDraft(null); }} style={p.style} />);
+}
 function SkillPicker(p) {
   var _o = useState(false); var open = _o[0]; var setOpen = _o[1];
   var _q = useState(""); var q = _q[0]; var setQ = _q[1];
@@ -6292,7 +6322,7 @@ function SetDeckPanel(p) {
             </div>
             <div style={{ flex: 1, background: "var(--inner)", borderRadius: 6, padding: "6px 8px", border: "1px solid var(--bd)" }}>
               <div style={{ fontSize: 7, color: "var(--td)" }}>{"라이브"}</div>
-              <input type="number" value={sdState.liveSetPo || 0} onChange={function(e) { upd("liveSetPo", parseInt(e.target.value) || 0); }} style={{ width: "100%", fontSize: 18, fontWeight: 900, fontFamily: "var(--h)", color: "#E67E22", background: "transparent", border: "none", outline: "none", padding: 0 }} />
+              <input type="number" value={sdState.liveSetPo || 0} onFocus={numSelectOnFocus} onChange={function(e) { numTrimZero(e.target); upd("liveSetPo", parseInt(e.target.value) || 0); }} style={{ width: "100%", fontSize: 18, fontWeight: 900, fontFamily: "var(--h)", color: "#E67E22", background: "transparent", border: "none", outline: "none", padding: 0 }} />
             </div>
             <div style={{ flex: 1, background: "linear-gradient(135deg,rgba(255,213,79,0.08),rgba(255,143,0,0.08))", borderRadius: 6, padding: "6px 8px", border: "1px solid rgba(255,213,79,0.15)" }}>
               <div style={{ fontSize: 7, color: "var(--acc)" }}>{"총 셋포"}</div>
@@ -7051,23 +7081,36 @@ function bulbApi() {
     strRanks: strRanks, spMult: spMult, getRPWeight: getRPWeight, rpAppearance: rpAppearance, CP_MULT: CP_MULT };
   return BULB_API;
 }
-/* 창을 못 받거나(배포 전에 열어 둔 탭은 옛 파일을 찾는다) 그리다 오류가 나도 라인업은 멈추지 않게 */
-class BulbGuard extends React.Component {
+/* 따로 받는 화면(React.lazy)을 열지 못했을 때 — 사이트 전체가 빈 화면이 되지 않게 그 자리에만 안내를 띄운다 (2026-12-01).
+   배포하면 옛 파일이 없어져서, 배포 전부터 열어 둔 탭은 선수 연구소 · 스킬점수표 같은 화면을 받지 못한다.
+   저절로 새로고침하지는 않는다 — 게스트가 넣은 내용은 사라진다 (로그인한 사람은 저장이 덜 끝났으면 브라우저가 한 번 묻는다 — useData 의 beforeunload).
+   name 화면 이름('를'이 붙는 말) · guest 게스트인가 · onClose 를 주면 창으로(전구갈이), 없으면 그 자리에 카드로 */
+var LAZY_LOAD_ERR = /dynamically imported module|importing a module script|unable to preload|mime type/i;
+class LazyGuard extends React.Component {
   constructor(p) { super(p); this.state = { err: null }; }
   static getDerivedStateFromError(e) { return { err: e || new Error("화면 오류") }; }
-  componentDidCatch(e) { try { console.error("[전구갈이]", e); } catch (x) { /* 무시 */ } }
+  componentDidCatch(e) { try { console.error("[" + this.props.name + "]", e); } catch (x) { /* 무시 */ } }
   render() {
-    if (!this.state.err) return this.props.children;
+    var p = this.props, err = this.state.err;
+    if (!err) return p.children;
+    var title = p.name + "를 열지 못했어요", load = LAZY_LOAD_ERR.test(String(err.message || err));
+    var btn = { padding: "9px 16px", minHeight: 38, fontSize: 13, fontWeight: 800, borderRadius: 8, cursor: "pointer", fontFamily: "inherit" };
+    var body = (<React.Fragment>
+      <b style={{ fontSize: 15 }}>{title}</b>
+      <div style={{ color: "var(--t2)", margin: "6px 0 14px", wordBreak: "keep-all" }}>
+        <div>{load ? "사이트가 새로 바뀌었거나 인터넷이 잠깐 끊겼을 수 있어요. 새로고침한 뒤 다시 열어 주세요." : "화면을 그리다 문제가 생겼어요. 새로고침해도 계속되면 고객센터에 알려 주세요."}</div>
+        {p.guest ? <div style={{ color: "var(--vf-warn)", marginTop: 4 }}>{"게스트로 넣은 내용은 새로고침하면 사라져요. 다른 메뉴는 그대로 쓸 수 있어요."}</div>
+          : <div style={{ marginTop: 4 }}>{"저장한 덱은 그대로예요."}</div>}
+      </div>
+      <div style={{ display: "flex", gap: 8, justifyContent: p.onClose ? "flex-end" : "center" }}>
+        <button type="button" onClick={function () { window.location.reload(); }} style={Object.assign({}, btn, { border: "1px solid var(--acc)", background: "var(--ta)", color: "var(--acc)" })}>{"새로고침"}</button>
+        {p.onClose && (<button type="button" onClick={p.onClose} style={Object.assign({}, btn, { border: "1px solid var(--bd)", background: "transparent", color: "var(--t2)" })}>{"닫기"}</button>)}
+      </div>
+    </React.Fragment>);
+    if (!p.onClose) return (<div role="alert" style={{ width: "calc(100% - 24px)", maxWidth: 460, margin: "24px auto", boxSizing: "border-box", background: "var(--card)", border: "1px solid var(--bd)", borderRadius: 14, padding: "22px 20px", textAlign: "center", color: "var(--t1)", fontSize: 14, lineHeight: 1.6 }}>{body}</div>);
     return (
-      <div onClick={this.props.onClose} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", zIndex: 230, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
-        <div role="alertdialog" aria-label="전구갈이를 열지 못했어요" onClick={function (e) { e.stopPropagation(); }} style={{ background: "linear-gradient(var(--card),var(--card)),var(--bg)", border: "1px solid var(--bd)", borderRadius: 14, padding: "18px 20px", maxWidth: 360, color: "var(--t1)", fontSize: 14, lineHeight: 1.6 }}>
-          <b>{"전구갈이를 열지 못했어요"}</b>
-          <div style={{ color: "var(--t2)", margin: "4px 0 14px" }}>{"사이트가 새로 바뀌었을 수 있어요. 새로 고침하고 다시 눌러 주세요. 덱은 그대로예요."}</div>
-          <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
-            <button onClick={function () { window.location.reload(); }} style={{ padding: "8px 14px", fontSize: 13, fontWeight: 800, borderRadius: 8, cursor: "pointer", fontFamily: "inherit", border: "1px solid var(--acc)", background: "var(--ta)", color: "var(--acc)" }}>{"새로 고침"}</button>
-            <button onClick={this.props.onClose} style={{ padding: "8px 14px", fontSize: 13, fontWeight: 800, borderRadius: 8, cursor: "pointer", fontFamily: "inherit", border: "1px solid var(--bd)", background: "transparent", color: "var(--t2)" }}>{"닫기"}</button>
-          </div>
-        </div>
+      <div onClick={p.onClose} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", zIndex: 230, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
+        <div role="alertdialog" aria-label={title} onClick={function (e) { e.stopPropagation(); }} style={{ background: "linear-gradient(var(--card),var(--card)),var(--bg)", border: "1px solid var(--bd)", borderRadius: 14, padding: "18px 20px", maxWidth: 360, color: "var(--t1)", fontSize: 14, lineHeight: 1.6 }}>{body}</div>
       </div>
     );
   }
@@ -7575,7 +7618,7 @@ function LineupPage(p) {
     save(players.map(function(x) { if (x.id !== id) return x; var c = Object.assign({}, x); c[k1] = v1; c[k2] = v2; return c; }));
   };
   var miniIn = function(id, field, val, color, max) {
-    return (<input type="number" value={val || 0} onChange={function(e) { var v = parseInt(e.target.value) || 0; if (max) v = Math.min(max, Math.max(0, v)); updatePl(id, field, v); }} style={{ width: 34, padding: "2px 1px", textAlign: "center", background: "var(--inner)", border: "1px solid " + (color || "var(--bd)") + "44", borderRadius: 3, color: color || "var(--t1)", fontSize: 12, fontFamily: "var(--m)", fontWeight: 700, outline: "none" }} />);
+    return (<input type="number" value={val || 0} onFocus={numSelectOnFocus} onChange={function(e) { numTrimZero(e.target); var v = parseInt(e.target.value) || 0; if (max) v = Math.min(max, Math.max(0, v)); updatePl(id, field, v); }} style={{ width: 34, padding: "2px 1px", textAlign: "center", background: "var(--inner)", border: "1px solid " + (color || "var(--bd)") + "44", borderRadius: 3, color: color || "var(--t1)", fontSize: 12, fontFamily: "var(--m)", fontWeight: 700, outline: "none" }} />);
   };
   var skillInput = function(pl, num) {
     var opts = getSkillOpts(pl);
@@ -8034,8 +8077,8 @@ function LineupPage(p) {
       {batwMore && batwPrev !== null && (<BatWtNoticeModal mobile={mob} prev={batwPrev} now={totalScore} onClose={function () { setBatwMore(false); }} />)}
       {blView && (<BestLineupModal mobile={mob} view={blView} lm={lm} plOf={function (id) { var x = byId(id); return x ? (mergePl(x) || x) : null; }}
         onApply={applyBest} onClose={function () { setBlView(null); }} />)}
-      {bulbView && (<BulbGuard onClose={bulbClose}><React.Suspense fallback={<div role="status" style={{ position: "fixed", inset: 0, zIndex: 230, background: "rgba(0,0,0,0.6)", display: "flex", alignItems: "center", justifyContent: "center", color: "#FFE08A", fontSize: 14, fontWeight: 700 }}>{"💡 전구갈이를 여는 중…"}</div>}>
-        <BulbSwapView view={bulbView} api={bulbApi()} photoOf={bulbPhoto} mobile={mob} onClose={bulbClose} /></React.Suspense></BulbGuard>)}
+      {bulbView && (<LazyGuard name="전구갈이" guest={isGuestUid(p.userId)} onClose={bulbClose}><React.Suspense fallback={<div role="status" style={{ position: "fixed", inset: 0, zIndex: 230, background: "rgba(0,0,0,0.6)", display: "flex", alignItems: "center", justifyContent: "center", color: "#FFE08A", fontSize: 14, fontWeight: 700 }}>{"💡 전구갈이를 여는 중…"}</div>}>
+        <BulbSwapView view={bulbView} api={bulbApi()} photoOf={bulbPhoto} mobile={mob} onClose={bulbClose} /></React.Suspense></LazyGuard>)}
       {wtOpen && (function () { var x = lBats[wtOpen.idx]; if (!x || !x.pl || x.slot !== wtOpen.slot) return null;
         return (<BatWeightModal mobile={mob} idx={wtOpen.idx} name={x.pl.name} calc={calcBatSD(x.pl, x.slot)} onClose={function () { setWtOpen(null); }} />); })()}
       {rankOpen && lineupFull && (<RankTierModal mobile={mob} rows={rankRows} score={totalScore} peak={peakOn} miss={rankMiss}
@@ -8509,7 +8552,7 @@ function PolicyModal(p) {
         <h3 style={{ color: "#FFD54F", fontSize: 17, marginTop: 24, marginBottom: 10 }}>{"제4조 (회원가입 및 계정)"}</h3>
         <ul style={{ paddingLeft: 20 }}>
           <li>{"이용자는 Google 계정을 통해 로그인하거나, 닉네임만 입력하여 게스트로 이용할 수 있습니다."}</li>
-          <li>{"Google 계정 이용자는 덱을 최대 7개까지 저장할 수 있습니다. 게스트로 입력한 내용은 저장되지 않으며, 새로고침하거나 창을 닫으면 사라집니다."}</li>
+          <li>{"Google 계정 이용자는 덱을 최대 10개까지 저장할 수 있습니다. 게스트로 입력한 내용은 저장되지 않으며, 새로고침하거나 창을 닫으면 사라집니다."}</li>
           <li>{"이용자는 자신의 계정 정보를 제3자에게 양도하거나 공유할 수 없습니다."}</li>
         </ul>
 
@@ -8640,7 +8683,7 @@ function LoginPage(p) {
     { icon: "⭐", title: "잠재력 점수", desc: "C부터 SR+까지 12개 등급의 잠재력을 풀스윙·클러치·장타억제·침착 등 종류별로 구분하여 점수화합니다. 투수 장타억제·침착은 선발과 불펜(중계·마무리) 점수가 따로입니다. 잠재력만으로도 카드 간 우열을 판단할 수 있습니다." },
     { icon: "📊", title: "데이터 센터", desc: "라인업 선수마다 스킬 · 훈련 · 특훈이 상위 몇 %인지 보여 주고, 스킬 계산기 · 훈재분 계산기로 새로 뽑은 카드를 바로 견줘 볼 수 있어 객관적인 수준 파악이 가능합니다." },
     { icon: "🏟️", title: "세트덱 보너스", desc: "카드마다 정해진 세트덱 포인트를 모아 구간마다 좌/우 효과를 고르고, 라이브 · 국가대표 · 올스타처럼 같은 종류 카드를 모으면 켜지는 시너지도 자동으로 셉니다. 어떤 조합이 가장 점수가 높은지 한눈에 확인할 수 있습니다." },
-    { icon: "🔄", title: "다중 덱 관리", desc: "Google 로그인 시 덱을 최대 7개까지 클라우드에 저장할 수 있습니다. 시즌 카드 덱, 임팩트 덱, 타이틀 매치용 덱 등 상황별로 구분해 관리할 수 있습니다." },
+    { icon: "🔄", title: "다중 덱 관리", desc: "Google 로그인 시 덱을 최대 10개까지 클라우드에 저장할 수 있습니다. 시즌 카드 덱, 임팩트 덱, 타이틀 매치용 덱 등 상황별로 구분해 관리할 수 있습니다." },
     { icon: "📱", title: "기기 간 동기화", desc: "반응형 디자인으로 PC·태블릿·스마트폰에서 모두 원활하게 작동하며, Google 로그인을 이용하면 모든 기기에서 동일한 데이터를 실시간으로 확인할 수 있습니다." }
   ];
 
@@ -8666,7 +8709,7 @@ function LoginPage(p) {
               {"컴투스 프로야구 v26 팬이 직접 만든 라인업 구성 및 전력 분석 도구입니다. 수많은 선수 카드 중 최적의 조합을 찾고, 강화·스킬·잠재력을 통합적으로 계산해 가장 강력한 덱을 완성하세요."}
             </p>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 24 }}>
-              {["무료 이용", "Google 동기화", "최대 7개 덱 저장", "모바일 대응", "실시간 전력 계산"].map(function(t) {
+              {["무료 이용", "Google 동기화", "최대 10개 덱 저장", "모바일 대응", "실시간 전력 계산"].map(function(t) {
                 return (<span key={t} style={{ fontSize: 12, color: "#c9d1d9", background: "rgba(255,255,255,0.04)", padding: "6px 12px", borderRadius: 14, border: "1px solid rgba(255,255,255,0.08)" }}>{"✓ " + t}</span>);
               })}
             </div>
@@ -8721,7 +8764,7 @@ function LoginPage(p) {
                 </div>
                 <div style={{ display: "flex", alignItems: "flex-start", gap: 6, marginTop: 10, padding: "8px 10px", background: "rgba(255,152,0,0.05)", borderRadius: 6, border: "1px solid rgba(255,152,0,0.1)" }}>
                   <span style={{ fontSize: 14, flexShrink: 0, marginTop: 1 }}>{"!"}</span>
-                  <p style={{ fontSize: 11, color: "rgba(255,152,0,0.5)", margin: 0, lineHeight: 1.5 }}>{"게스트로 넣은 선수 · 라인업은 저장되지 않아요. 새로고침하거나 창을 닫으면 처음으로 돌아가요. 계속 쓰려면 구글 계정으로 시작해 주세요 (덱 7개까지 저장)."}</p>
+                  <p style={{ fontSize: 11, color: "rgba(255,152,0,0.5)", margin: 0, lineHeight: 1.5 }}>{"게스트로 넣은 선수 · 라인업은 저장되지 않아요. 새로고침하거나 창을 닫으면 처음으로 돌아가요. 계속 쓰려면 구글 계정으로 시작해 주세요 (덱 10개까지 저장)."}</p>
                 </div>
               </div>
             )}
@@ -8936,8 +8979,9 @@ function LoginPage(p) {
    NAV (with admin toggle for DB page)
    ================================================================ */
 /* ── 덱 드롭다운: 팀 이름 클릭 → 내 덱 리스트 + 추가 버튼 ── */
-/* 계정당 덱 수 — 2026-11-01 사용자 지정 5 → 7. 한도는 덱 목록의 '＋ 덱 추가' 단추에만 있다(서버 · 저장에는 개수 제한 없음) */
-var DECK_MAX = 7;
+/* 계정당 덱 수 — 2026-11-01 사용자 지정 5 → 7, 12-01 → 10(열 구단). 서버 · 저장에는 개수 제한이 없고 새 덱을 만드는 곳에서만 막는다
+   (덱 목록의 '＋ 덱 추가' · 최신화한 덱을 새 덱으로 받기). 안내 글(약관 · 로그인 화면 · 사용설명서)의 숫자도 같이 고칠 것 */
+var DECK_MAX = 10;
 function DeckDropdown(p){
   /* props: decks, curDeckId, onSwitch(deckId), onAdd(), onDelete(deckId), onChangeTeam() — 지금 덱의 구단 바꾸기 */
   var _open=useState(false);var open=_open[0];var setOpen=_open[1];
@@ -8956,7 +9000,7 @@ function DeckDropdown(p){
       {open&&(
         <React.Fragment>
           <div onClick={function(){setOpen(false);setConfirmDel(null);}} style={{position:"fixed",inset:0,zIndex:299}}/>
-          <div style={{position:"absolute",top:"calc(100% + 4px)",left:0,minWidth:200,zIndex:300,background:"var(--side)",border:"1px solid var(--bd)",borderRadius:8,overflow:"hidden",boxShadow:"0 8px 24px rgba(0,0,0,0.6)"}}>
+          <div style={{position:"absolute",top:"calc(100% + 4px)",left:0,minWidth:200,zIndex:300,background:"var(--side)",border:"1px solid var(--bd)",borderRadius:8,overflowX:"hidden",overflowY:"auto",maxHeight:"min(70vh, 560px)",boxShadow:"0 8px 24px rgba(0,0,0,0.6)"}}>
             {(p.decks||[]).map(function(d){
               var isCur=d.deckId===p.curDeckId;
               var isDel=confirmDel===d.deckId;
@@ -8977,9 +9021,9 @@ function DeckDropdown(p){
                   ):(
                     <button onClick={function(e){e.stopPropagation();setConfirmDel(d.deckId);}}
                       title="덱 삭제"
-                      style={{padding:"0 10px",height:"100%",background:"transparent",border:"none",color:"rgba(255,255,255,0.2)",cursor:"pointer",fontSize:16,lineHeight:1}}
+                      style={{padding:"0 10px",height:"100%",background:"transparent",border:"none",color:"var(--td)",opacity:0.7,cursor:"pointer",fontSize:16,lineHeight:1}}
                       onMouseEnter={function(e){e.currentTarget.style.color="#ef5350";}}
-                      onMouseLeave={function(e){e.currentTarget.style.color="rgba(255,255,255,0.2)";}}
+                      onMouseLeave={function(e){e.currentTarget.style.color="var(--td)";}}
                     >{"✕"}</button>
                   )}
                 </div>
@@ -9000,7 +9044,7 @@ function DeckDropdown(p){
               </button>
             )}
             {!canAdd&&(
-              <div style={{padding:"8px 14px",fontSize:12,color:"var(--td)",textAlign:"center"}}>{"최대 "+DECK_MAX+"개 · ✕ 버튼으로 삭제 가능"}</div>
+              <div style={{padding:"8px 14px",fontSize:12,color:"var(--td)",textAlign:"center"}}>{"최대 "+DECK_MAX+"개 · ✕로 삭제"}</div>
             )}
           </div>
         </React.Fragment>
@@ -9386,7 +9430,7 @@ function LockerRoomPage(p) {
     return (
       <div style={{ display: "flex", alignItems: "center", gap: 3 }}>
         <span style={{ fontSize: 11, color: color, fontWeight: 700 }}>{label}</span>
-        <input type="number" value={val || 0} onChange={function(e) { upd(key, parseInt(e.target.value) || 0); }}
+        <input type="number" value={val || 0} onFocus={numSelectOnFocus} onChange={function(e) { numTrimZero(e.target); upd(key, parseInt(e.target.value) || 0); }}
           style={{ width: 30, padding: "3px 2px", textAlign: "center", background: "var(--inner)", border: "1px solid " + color + "44", borderRadius: 3, color: color, fontSize: 13, fontFamily: "var(--m)", fontWeight: 700, outline: "none" }} />
       </div>
     );
@@ -9580,7 +9624,7 @@ function LockerRoomPage(p) {
                 <div style={{ fontSize: 11, color: s.c, fontWeight: 700, marginBottom: 4 }}>{s.l}</div>
                 <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 3 }}>
                   <span style={{ fontSize: 14, color: s.c }}>{"+"}</span>
-                  <input type="number" value={sdState[s.k] || 0} onChange={function(e) { upd(s.k, parseInt(e.target.value) || 0); }}
+                  <input type="number" value={sdState[s.k] || 0} onFocus={numSelectOnFocus} onChange={function(e) { numTrimZero(e.target); upd(s.k, parseInt(e.target.value) || 0); }}
                     style={{ width: 32, padding: "4px 2px", textAlign: "center", background: "rgba(0,0,0,0.2)", border: "1px solid " + s.c + "44", borderRadius: 4, color: s.c, fontSize: 16, fontFamily: "var(--m)", fontWeight: 800, outline: "none" }} />
                 </div>
               </div>
@@ -10406,9 +10450,9 @@ function LabHub(p) {
   return (<React.Fragment>
     {tabs}
     {sub === "deck" ? <LabPage {...p} place={place} onPlaceDone={function () { setPlace(null); }} />
-      : (<React.Suspense fallback={<div style={{ padding: 40, textAlign: "center", color: "var(--td)", fontSize: 13 }}>{"선수 연구소를 여는 중…"}</div>}>
+      : (<LazyGuard name="선수 연구소" guest={p.guest}><React.Suspense fallback={<div style={{ padding: 40, textAlign: "center", color: "var(--td)", fontSize: 13 }}>{"선수 연구소를 여는 중…"}</div>}>
           <PlayerLabPage mobile={mob} tools={tools} teamName={p.teamName} players={p.players} onPlace={function (row) { setPlace({ key: Date.now(), id: row.id }); setSub("deck"); }} />
-        </React.Suspense>)}
+        </React.Suspense></LazyGuard>)}
   </React.Fragment>);
 }
 
@@ -11798,7 +11842,7 @@ function MyPlayersPage(p) {
   };
 
   var miniIn = function(id, field, val, color, max) {
-    return (<input type="number" value={val || 0} onChange={function(e) { var v = parseInt(e.target.value) || 0; if (max) v = Math.min(max, Math.max(0, v)); upd(id, field, v); }} style={{ width: 32, padding: "2px 1px", textAlign: "center", background: "var(--inner)", border: "1px solid " + (color || "var(--bd)") + "44", borderRadius: 3, color: color || "var(--t1)", fontSize: 12, fontFamily: "var(--m)", fontWeight: 700, outline: "none" }} />);
+    return (<input type="number" value={val || 0} onFocus={numSelectOnFocus} onChange={function(e) { numTrimZero(e.target); var v = parseInt(e.target.value) || 0; if (max) v = Math.min(max, Math.max(0, v)); upd(id, field, v); }} style={{ width: 32, padding: "2px 1px", textAlign: "center", background: "var(--inner)", border: "1px solid " + (color || "var(--bd)") + "44", borderRadius: 3, color: color || "var(--t1)", fontSize: 12, fontFamily: "var(--m)", fontWeight: 700, outline: "none" }} />);
   };
 
   var skillSel = function(pl, num) {
@@ -11962,7 +12006,7 @@ function MyPlayersPage(p) {
                   })}
                 </div></div>)}
               {pl.cardType==="임팩트"&&pl.impactType&&(<div><div style={{ fontSize: 13, color: "var(--td)", marginBottom: 2 }}>{"종류"}</div><span style={{ fontSize: 14, color: "#7D3C98", fontWeight: 700 }}>{pl.impactType}</span></div>)}
-              {pl.cardType==="라이브"&&(<div><div style={{ fontSize: 13, color: "var(--td)", marginBottom: 2 }}>{"세트덱"}</div><input type="number" value={pl.setScore||0} onChange={function(e){upd(pl.id,"setScore",parseInt(e.target.value)||0);}} style={{ width: 36, padding: "3px 4px", background: "var(--inner)", border: "1px solid var(--acc)", borderRadius: 3, color: "var(--acc)", fontSize: 14, fontFamily: "var(--m)", fontWeight: 700, outline: "none" }} /></div>)}
+              {pl.cardType==="라이브"&&(<div><div style={{ fontSize: 13, color: "var(--td)", marginBottom: 2 }}>{"세트덱"}</div><input type="number" value={pl.setScore||0} onFocus={numSelectOnFocus} onChange={function(e){numTrimZero(e.target);upd(pl.id,"setScore",parseInt(e.target.value)||0);}} style={{ width: 36, padding: "3px 4px", background: "var(--inner)", border: "1px solid var(--acc)", borderRadius: 3, color: "var(--acc)", fontSize: 14, fontFamily: "var(--m)", fontWeight: 700, outline: "none" }} /></div>)}
               {pl.cardType==="라이브"&&(<div><div style={{ fontSize: 13, color: "var(--td)", marginBottom: 2 }}>{"종류"}</div><select value={pl.liveType||""} onChange={function(e){upd(pl.id,"liveType",e.target.value);}} style={{ width: 44, padding: "3px 2px", fontSize: 13, background: "#1e293b", border: "1px solid #334155", borderRadius: 3, color: "#e2e8f0", outline: "none" }}><option value="">-</option><option value="V1">V1</option><option value="V2">V2</option><option value="V3">V3</option></select></div>)}
               {CARD_STARS_SELECTABLE[pl.cardType]&&(<div><div style={{ fontSize: 13, color: "var(--td)", marginBottom: 2 }}>{"별"}</div><select value={pl.stars||(CARD_STARS[pl.cardType]||5)} onChange={function(e){upd(pl.id,"stars",parseInt(e.target.value));}} style={{ width: 38, padding: "3px 2px", fontSize: 13, background: "#1e293b", border: "1px solid #334155", borderRadius: 3, color: "#e2e8f0", outline: "none" }}>{(pl.cardType==="골든글러브"?[4,5]:[1,2,3,4,5]).map(function(s){return(<option key={s} value={s}>{s}</option>);})}</select></div>)}
               <div><div style={{ fontSize: 13, color: "var(--td)", marginBottom: 2 }}>{"강화"}</div><select value={pl.enhance || ""} onChange={function(e) { upd(pl.id, "enhance", e.target.value); }} style={{ width: 64, padding: "3px 2px", fontSize: 13, background: "#1e293b", border: "1px solid #334155", borderRadius: 3, color: "#e2e8f0", outline: "none" }}>
@@ -12738,7 +12782,7 @@ function SkillManagePage(p) {
             var c = ["#81C784","#4FC3F7","#FF6B6B","#FFD700","#E040FB","#FF4081"][li];
             var v = arr[li]; var val = (typeof v === "number") ? v : 0;
             return (<td key={li} style={{ textAlign: "center", padding: "2px" }}>
-              <input type="number" step="0.01" value={val} onChange={function(e){updScore(name,li,e.target.value);}}
+              <input type="number" step="0.01" value={val} onFocus={numSelectOnFocus} onChange={function(e){numTrimZero(e.target);updScore(name,li,e.target.value);}}
                 style={{ width: mob ? 46 : 62, padding: "3px", textAlign: "center", background: "var(--inner)", border: "1px solid "+c+"44", borderRadius: 3, color: c, fontSize: 13, fontFamily: "var(--m)", fontWeight: 700, outline: "none" }} />
             </td>);
           })}</tr></tbody>
@@ -12757,11 +12801,11 @@ function SkillManagePage(p) {
               <tr><td rowSpan={2} style={{ padding: "4px", color: statColors[si], fontWeight: 700, verticalAlign: "middle" }}>{statLabels[si]}</td>
                 <td style={{ fontSize: 11, color: "var(--td)", padding: "2px 4px" }}>{"수치"}</td>
                 {[0,1,2,3,4,5].map(function(li) { var entry = arr[li]; if(!entry)return null; var val = (typeof entry === "number") ? 0 : (entry[vk] || 0); var c = ["#81C784","#4FC3F7","#FF6B6B","#FFD700","#E040FB","#FF4081"][li];
-                  return (<td key={li} style={{ textAlign: "center", padding: "1px" }}><input type="number" step="1" value={val} onChange={function(e){updComp(name,li,vk,e.target.value);}} style={{ width: 38, padding: "2px", textAlign: "center", background: "var(--inner)", border: "1px solid "+c+"33", borderRadius: 3, color: c, fontSize: 12, fontFamily: "var(--m)", fontWeight: 700, outline: "none" }} /></td>);
+                  return (<td key={li} style={{ textAlign: "center", padding: "1px" }}><input type="number" step="1" value={val} onFocus={numSelectOnFocus} onChange={function(e){numTrimZero(e.target);updComp(name,li,vk,e.target.value);}} style={{ width: 38, padding: "2px", textAlign: "center", background: "var(--inner)", border: "1px solid "+c+"33", borderRadius: 3, color: c, fontSize: 12, fontFamily: "var(--m)", fontWeight: 700, outline: "none" }} /></td>);
                 })}</tr>
               <tr><td style={{ fontSize: 11, color: "var(--td)", padding: "2px 4px" }}>{"빈도"}</td>
                 {[0,1,2,3,4,5].map(function(li) { var entry = arr[li]; if(!entry)return null; var val = (typeof entry === "number") ? 0 : (entry[fk] || 0); var c = ["#81C784","#4FC3F7","#FF6B6B","#FFD700","#E040FB","#FF4081"][li];
-                  return (<td key={li} style={{ textAlign: "center", padding: "1px" }}><input type="number" step="0.01" value={val} onChange={function(e){updComp(name,li,fk,e.target.value);}} style={{ width: 38, padding: "2px", textAlign: "center", background: "var(--inner)", border: "1px solid "+c+"22", borderRadius: 3, color: c, fontSize: 11, fontFamily: "var(--m)", opacity: 0.7, outline: "none" }} /></td>);
+                  return (<td key={li} style={{ textAlign: "center", padding: "1px" }}><input type="number" step="0.01" value={val} onFocus={numSelectOnFocus} onChange={function(e){numTrimZero(e.target);updComp(name,li,fk,e.target.value);}} style={{ width: 38, padding: "2px", textAlign: "center", background: "var(--inner)", border: "1px solid "+c+"22", borderRadius: 3, color: c, fontSize: 11, fontFamily: "var(--m)", opacity: 0.7, outline: "none" }} /></td>);
                 })}</tr>
             </React.Fragment>); })}
             <tr><td colSpan={2} style={{ padding: "4px", fontWeight: 700, color: "var(--t1)" }}>{"합계"}</td>
@@ -12778,7 +12822,7 @@ function SkillManagePage(p) {
   /* 가중치 칸 하나 */
   var wBox = function(key, label, color, value, onChange) {
     return (<div key={key} style={{ textAlign: "center" }}><div style={{ fontSize: 12, color: color, fontWeight: 700, marginBottom: 2 }}>{label}</div>
-      <input type="number" step="0.001" value={value} onChange={function(e){onChange(e.target.value);}} style={{ width: 56, padding: "4px 2px", textAlign: "center", background: "var(--inner)", border: "1px solid "+color+"44", borderRadius: 4, color: color, fontSize: 16, fontFamily: "var(--m)", fontWeight: 800, outline: "none" }} /></div>);
+      <input type="number" step="0.001" value={value} onFocus={numSelectOnFocus} onChange={function(e){numTrimZero(e.target);onChange(e.target.value);}} style={{ width: 56, padding: "4px 2px", textAlign: "center", background: "var(--inner)", border: "1px solid "+color+"44", borderRadius: 4, color: color, fontSize: 16, fontFamily: "var(--m)", fontWeight: 800, outline: "none" }} /></div>);
   };
   var BAT_W = [{k:"p",l:"파워",cl:"#EF5350"},{k:"a",l:"정확",cl:"#42A5F5"},{k:"e",l:"선구",cl:"#66BB6A"},{k:"n",l:"인내",cl:"#FFA726"}];
   var PIT_W = [{k:"c",l:"변화",cl:"#AB47BC"},{k:"s",l:"구위",cl:"#FF7043"},{k:"ctl",l:"제구",cl:"#26A69A"},{k:"vel",l:"구속",cl:VEL_COLOR}];
@@ -12869,11 +12913,11 @@ function SkillManagePage(p) {
                 var ps = typeScores[g] !== undefined ? typeScores[g] : (DEFAULT_POT_SCORES[g] || 0);
                 return (<div key={g} style={{ textAlign: "center" }}>
                   <div style={{ fontSize: 11, fontWeight: 700, color: "var(--td)", marginBottom: 2 }}>{g}</div>
-                  <input type="number" step="1" value={ps} onChange={function(e) {
+                  <SignedNumInput step="1" value={ps} onNum={function(v) {
                     var copy = JSON.parse(JSON.stringify(skills));
                     if (!copy.potScoresByType) copy.potScoresByType = JSON.parse(JSON.stringify(DEFAULT_POT_SCORES_BY_TYPE));
                     if (!copy.potScoresByType[potType]) copy.potScoresByType[potType] = Object.assign({}, DEFAULT_POT_SCORES_BY_TYPE[potType] || (isAwk ? DEFAULT_AWK_SCORES : DEFAULT_POT_SCORES));
-                    copy.potScoresByType[potType][g] = parseFloat(e.target.value) || 0;
+                    copy.potScoresByType[potType][g] = parseFloat(v) || 0;
                     saveSK(copy);
                   }} style={{ width: 36, padding: "3px 2px", textAlign: "center", background: "var(--inner)", border: "1px solid "+typeColor+"44", borderRadius: 4, color: typeColor, fontSize: 14, fontFamily: "var(--m)", fontWeight: 700, outline: "none" }} />
                 </div>);
@@ -13025,10 +13069,10 @@ function DataCenterPage(p) {
       {dcTab==="analysis" && <LineupAnalysis mobile={mob} players={players} lineupMap={lineupMap} skills={skills} sdState={sdState} isAdmin={p.isAdmin} />}
       {dcTab==="skill" && <SkillCalculator mobile={mob} skills={skills} />}
       {dcTab==="train" && <TrainSimulator mobile={mob} skills={skills} />}
-      {dcTab==="sktable" && (<React.Suspense fallback={<div style={{background:"var(--card)",borderRadius:12,border:"1px solid var(--bd)",padding:"36px 20px",textAlign:"center",color:"var(--td)",fontSize:13}}>{"스킬점수표를 여는 중…"}</div>}>
-        <SkillTablePage mobile={mob} table={SKILLS_V11} mine={skMine} /></React.Suspense>)}
-      {dcTab==="skp" && hasSkp && (<React.Suspense fallback={<div style={{background:"var(--card)",borderRadius:12,border:"1px solid var(--bd)",padding:"36px 20px",textAlign:"center",color:"var(--td)",fontSize:13}}>{"비공개 스킬점수표를 여는 중…"}</div>}>
-        <SkillPreviewPage mobile={mob} acc={p.skp} mine={skMine} /></React.Suspense>)}
+      {dcTab==="sktable" && (<LazyGuard name="스킬점수표" guest={p.guest}><React.Suspense fallback={<div style={{background:"var(--card)",borderRadius:12,border:"1px solid var(--bd)",padding:"36px 20px",textAlign:"center",color:"var(--td)",fontSize:13}}>{"스킬점수표를 여는 중…"}</div>}>
+        <SkillTablePage mobile={mob} table={SKILLS_V11} mine={skMine} /></React.Suspense></LazyGuard>)}
+      {dcTab==="skp" && hasSkp && (<LazyGuard name="비공개 스킬점수표" guest={p.guest}><React.Suspense fallback={<div style={{background:"var(--card)",borderRadius:12,border:"1px solid var(--bd)",padding:"36px 20px",textAlign:"center",color:"var(--td)",fontSize:13}}>{"비공개 스킬점수표를 여는 중…"}</div>}>
+        <SkillPreviewPage mobile={mob} acc={p.skp} mine={skMine} /></React.Suspense></LazyGuard>)}
       {dcTab==="top" && !in100Snap && <div style={{background:"var(--card)",borderRadius:12,border:"1px solid var(--bd)",padding:"36px 20px",textAlign:"center",color:"var(--td)",fontSize:13}}>{in100Err || "in100 자료를 불러오는 중…"}</div>}
       {dcTab==="top" && in100Snap && <In100Page key={in100Snap.id} snaps={IN100_SNAPS} onSnap={setIn100Id} mobile={mob} velUse={velWeighted()} snap={in100Snap} tools={in100Tools} myTeam={sdState.teamName||""} mySd={sdState} mySlots={in100My.slots} ownSet={in100My.own} myCards={in100My.cards}
         onLab={p.onOpenLab ? function(d){ var bn = d.bench || {}; var arr = Array.isArray(bn) ? bn : Object.keys(bn).sort().map(function(k){ return bn[k]; });
@@ -15691,20 +15735,20 @@ export default function App(){
   var pg=null;
   if(tab==="lineup")pg=(<LineupPage mobile={mob} tablet={tbl} players={store.players} savePlayers={store.savePlayers} lineupMap={store.lineupMap} saveLineupMap={store.saveLineupMap} sdState={sdStateWithTeam} setSdState={setSdState} skills={store.skills} decks={decks} curDeckId={curDeckId} onSwitchDeck={handleSwitchDeck} onAddDeck={function(){setShowTeamSelect("add");}} onDeleteDeck={handleDeleteDeck} onChangeTeam={function(){setTeamPick(true);}} userId={userId} authType={authType} gameUrl={kboGameUrl(googleId)} isAdmin={isAdmin} saveSkills={store.saveSkills} rankRecs={store.rankRecs} saveRankRec={store.saveRankRec} in100New={in100New} onIn100={openIn100}/>);
   else if(tab==="myplayers")pg=(<MyPlayersPage mobile={mob} customDex={store.customDex} saveCustomDex={store.saveCustomDex} players={store.players} savePlayers={store.savePlayers} lineupMap={store.lineupMap} saveLineupMap={store.saveLineupMap} skills={store.skills} userId={userId} sdState={sdStateWithTeam} setSdState={setSdState} saveSdState={store.saveSdState} curDeckId={curDeckId}/>);
-  else if(tab==="lab")pg=(<LabHub labNew={labNew} onLabSeen={markLabSeen} mobile={mob} teamName={curDeckObj&&curDeckObj.teamName} players={store.players} lineupMap={store.lineupMap} skills={store.skills} labSaves={store.labSaves} saveLab={store.saveLab}
+  else if(tab==="lab")pg=(<LabHub guest={isGuestUid(userId)} labNew={labNew} onLabSeen={markLabSeen} mobile={mob} teamName={curDeckObj&&curDeckObj.teamName} players={store.players} lineupMap={store.lineupMap} skills={store.skills} labSaves={store.labSaves} saveLab={store.saveLab}
     incoming={labIncoming} onIncomingDone={function(){setLabIncoming(null);}} onShareToClub={isGoogle?shareToClub:null} onSuggest={sendSuggestion}/>);
   else if(tab==="postrain")pg=(<PosTrainPage mobile={mob} sdState={sdStateWithTeam} setSdState={setSdState} skills={store.skills}/>);
   else if(tab==="locker")pg=(<LockerRoomPage mobile={mob} players={store.players} savePlayers={store.savePlayers} lineupMap={store.lineupMap} saveLineupMap={store.saveLineupMap} sdState={sdStateWithTeam} setSdState={setSdState} saveSdState={store.saveSdState} skills={store.skills} saveSkills={store.saveSkills} potmList={store.potmList} setPotmList={store.savePotmList} isAdmin={isAdmin}/>);
   else if(tab==="db"&&isAdmin)pg=(<PlayerDBPage mobile={mob} players={store.players} savePlayers={store.savePlayers}/>);
   else if(tab==="skills"&&isAdmin)pg=(<SkillManagePage mobile={mob} skills={store.skills} saveSkills={store.saveSkills}/>);
   else if(tab==="enhance"&&isAdmin)pg=(<EnhancePage mobile={mob}/>);
-  else if(tab==="datacenter")pg=(<DataCenterPage key={"dc"+(dcInit||"")} mobile={mob} skills={store.skills} players={store.players} lineupMap={store.lineupMap} sdState={sdStateWithTeam} isAdmin={isAdmin} onOpenLab={openInLab} initTab={dcInit} onIn100Seen={markIn100Seen} skp={skpAcc}/>);
+  else if(tab==="datacenter")pg=(<DataCenterPage key={"dc"+(dcInit||"")} guest={isGuestUid(userId)} mobile={mob} skills={store.skills} players={store.players} lineupMap={store.lineupMap} sdState={sdStateWithTeam} isAdmin={isAdmin} onOpenLab={openInLab} initTab={dcInit} onIn100Seen={markIn100Seen} skp={skpAcc}/>);
   else if(tab==="clublounge")pg=(<ClubLoungePage mobile={mob} userId={userId} authType={isGoogle?"google":authType} isAdmin={isAdmin}
     decks={decks} curDeckId={curDeckId} labSaves={store.labSaves} tools={clubTools} onOpenLab={openInLab}
     draft={clubDraft} onDraftUsed={function(){setClubDraft(null);}} focusPostId={clubFocus} onFocusUsed={function(){setClubFocus(null);}} onAlerts={function(){refreshClubAlerts(true);}}/>);
   else if(tab==="board")pg=(<FeedbackPage mobile={mob} isAdmin={isAdmin} authType={isGoogle?"google":authType} userId={userId}
     onSeen={markBoardSeen} onAlerts={function(){refreshBoardAlerts(true);}}/>);
-  else pg=(<DataCenterPage mobile={mob} skills={store.skills} players={store.players} lineupMap={store.lineupMap} sdState={sdStateWithTeam} isAdmin={isAdmin} skp={skpAcc}/>);
+  else pg=(<DataCenterPage guest={isGuestUid(userId)} mobile={mob} skills={store.skills} players={store.players} lineupMap={store.lineupMap} sdState={sdStateWithTeam} isAdmin={isAdmin} skp={skpAcc}/>);
 
   /* 구단 없는 덱(예전 '내 덱')은 구단을 고를 때까지 선택 창을 띄운다 — 세트덱 선택 팀·드림/나눔이 덱 구단을 따른다 */
   var needTeam=!!curDeckObj&&KBO_TEAMS.indexOf(teamKey(curDeckObj.teamName))<0;
