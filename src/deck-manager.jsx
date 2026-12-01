@@ -19,6 +19,12 @@ var SkillPreviewPage = React.lazy(function () { return import("./skill-preview.j
 var SkillTablePage = React.lazy(function () { return import("./skill-table.jsx"); });
 /* 🧑‍🔬 선수 연구소(덱 연구소 하위 탭) — 탭을 열 때만 받는다 (2026-11-30) */
 var PlayerLabPage = React.lazy(function () { return import("./player-lab.jsx"); });
+/* 💡 전구갈이 추천 (2026-12-01 사용자 요청) — 라인업 단추를 누를 때만 받는다 */
+var BulbSwapView = React.lazy(function () { return import("./bulb-swap.jsx"); });
+/* 전구갈이 단추가 보이는 끝. 배포하면 바로 보이고(사용자 12-01: 유저들이 미리 써 볼 수 있게), 스킬 마블 이벤트가 끝나면 저절로 사라진다.
+   12월호 공지 일정표의 스킬 마블은 12월 2일 ~ 22일 → 22일 밤 12시(한국 시각). 다음 이벤트에 다시 켤 때는 이 날짜만 바꾼다 */
+var BULB_END = Date.parse("2026-12-23T00:00:00+09:00");
+function bulbOn(now) { return (now === undefined ? Date.now() : now) < BULB_END; }
 import { SKILL_SPLIT } from "./skill-split-data.js";
 /* 게임 계정 인증 · 덱 최신화 — 화면은 account-verify.jsx, 서버 일은 verify-api.js, 도착한 덱 얹기 계산은 verify-apply.js (2026-11) */
 import VerifyModal, { VerifyMenuButton } from "./account-verify.jsx";
@@ -7035,6 +7041,38 @@ function BestLineupModal(p) {
   );
 }
 
+/* 전구갈이 창이 쓰는 점수 함수 모음 (bulb-calc.js 의 api) — 새 계산을 만들지 않고 라인업 점수와 같은 함수를 넘긴다 */
+var BULB_API = null;
+function bulbApi() {
+  if (!BULB_API) BULB_API = { SKILLS: skillTables, skillPickable: skillPickable, isNatOnlySkill: isNatOnlySkill, skillAllowedAt: skillAllowedAt, variantAllowed: variantAllowed,
+    skillBaseName: skillBaseName, skillSlotHint: skillSlotHint, slotGroupOf: slotGroupOf, skillCatOf: skillCatOf, getSkillScore: getSkillScore, effSkillLv: effSkillLv,
+    isLvManual: isLvManual, cardLvType: cardLvType, shareSkillPct: shareSkillPct, orderPl: orderPl, computeLineupSetDeck: computeLineupSetDeck, lineupOpts: lineupOpts,
+    rpSlotsOf: rpSlotsOf, bpcAt: bpcAt, calcLineupTotal: calcLineupTotal, lineupBat: lineupBat, lineupPit: lineupPit, batShareOf: batShareOf, batOrderW: batOrderW,
+    strRanks: strRanks, spMult: spMult, getRPWeight: getRPWeight, rpAppearance: rpAppearance, CP_MULT: CP_MULT };
+  return BULB_API;
+}
+/* 창을 못 받거나(배포 전에 열어 둔 탭은 옛 파일을 찾는다) 그리다 오류가 나도 라인업은 멈추지 않게 */
+class BulbGuard extends React.Component {
+  constructor(p) { super(p); this.state = { err: null }; }
+  static getDerivedStateFromError(e) { return { err: e || new Error("화면 오류") }; }
+  componentDidCatch(e) { try { console.error("[전구갈이]", e); } catch (x) { /* 무시 */ } }
+  render() {
+    if (!this.state.err) return this.props.children;
+    return (
+      <div onClick={this.props.onClose} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", zIndex: 230, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
+        <div role="alertdialog" aria-label="전구갈이를 열지 못했어요" onClick={function (e) { e.stopPropagation(); }} style={{ background: "linear-gradient(var(--card),var(--card)),var(--bg)", border: "1px solid var(--bd)", borderRadius: 14, padding: "18px 20px", maxWidth: 360, color: "var(--t1)", fontSize: 14, lineHeight: 1.6 }}>
+          <b>{"전구갈이를 열지 못했어요"}</b>
+          <div style={{ color: "var(--t2)", margin: "4px 0 14px" }}>{"사이트가 새로 바뀌었을 수 있어요. 새로 고침하고 다시 눌러 주세요. 덱은 그대로예요."}</div>
+          <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+            <button onClick={function () { window.location.reload(); }} style={{ padding: "8px 14px", fontSize: 13, fontWeight: 800, borderRadius: 8, cursor: "pointer", fontFamily: "inherit", border: "1px solid var(--acc)", background: "var(--ta)", color: "var(--acc)" }}>{"새로 고침"}</button>
+            <button onClick={this.props.onClose} style={{ padding: "8px 14px", fontSize: 13, fontWeight: 800, borderRadius: 8, cursor: "pointer", fontFamily: "inherit", border: "1px solid var(--bd)", background: "transparent", color: "var(--t2)" }}>{"닫기"}</button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+}
+
 function LineupPage(p) {
   var mob = p.mobile;
   var players = p.players;
@@ -7054,6 +7092,9 @@ function LineupPage(p) {
   /* 베스트 라인업 — 미리 보기 창에 띄울 계획 · 계산 중 표시 */
   var _bl = useState(null); var blView = _bl[0]; var setBlView = _bl[1];
   var _blBusy = useState(false); var blBusy = _blBusy[0]; var setBlBusy = _blBusy[1];
+  /* 💡 전구갈이 추천 — 열 때의 덱을 찍어 둔 것 { pick, sd, tierOf }. 돌려 보기는 이 사본에만 하고 저장 함수는 넘기지 않는다 */
+  var _bulb = useState(null); var bulbView = _bulb[0]; var setBulbView = _bulb[1];
+  var bulbClose = React.useCallback(function () { setBulbView(null); }, []);
   /* 스킬분해 보기 (시안) — 화면 상태만, 덱에는 저장 안 함 */
   var _skSplit = useState(false); var skSplit = _skSplit[0]; var setSkSplit = _skSplit[1];
   /* KBO 구단주 홍보 배너 — 메뉴 링크와 같은 조건(구글 로그인)·같은 주소. 게스트는 게임에 못 들어가 뺀다.
@@ -7348,14 +7389,33 @@ function LineupPage(p) {
         <span title={"⚡ 베스트 라인업 적용 중 — TOTAL " + (blUndo.gain >= 0 ? "+" : "") + blUndo.gain + (below ? " · 바꾼 타선으로 실제 셋포 · 시너지가 달라졌어요 — 후보로 셋포 · 시너지를 맞추면 TOTAL " + blUndo.after.toFixed(1) + " 이 돼요" : "")}
           style={{ fontSize: 12, fontWeight: 800, color: "var(--acc)", whiteSpace: "nowrap" }}>{(mob ? "⚡ " : "⚡ 적용 중 ") + (blUndo.gain >= 0 ? "+" : "") + blUndo.gain}
           {below && (<b style={{ color: "#FFA726", marginLeft: 4 }}>{"· 후보 확인"}</b>)}</span>
-        <button onClick={undoBest} title="'베스트 라인업'을 누르기 전 주전 타선 · 타순으로 돌아가요 (후보 칸은 그대로)" style={blSmall}>{"↩ 되돌리기"}</button>
+        <button onClick={undoBest} aria-label="되돌리기" title="되돌리기 — '베스트 라인업'을 누르기 전 주전 타선 · 타순으로 돌아가요 (후보 칸은 그대로)" style={blSmall}>{mob && bulbOn() ? "↩" : "↩ 되돌리기"}</button>
         <button onClick={dismissBest} aria-label="안내 닫기" title="안내만 닫아요 (라인업은 그대로)" style={Object.assign({}, blSmall, { padding: "3px 7px", color: "var(--td)", fontWeight: 400 })}>{"✕"}</button>
       </React.Fragment>);
     }
-    return (<button onClick={runBest} disabled={!blReady || blBusy} style={blBtnSt}
+    return (<button onClick={runBest} disabled={!blReady || blBusy} aria-label="베스트 라인업" style={blBtnSt}
       title={peakOn ? "고점판독 중에는 쓸 수 없어요 — '현실로 돌아오기' 뒤에 눌러 주세요" : !blReady ? "'내 선수'에 선수를 넣으면 쓸 수 있어요"
         : "셋포는 그대로 두고 지금 주전과 '내 선수'에 넣어 둔 타자로 TOTAL 이 가장 높은 타선을 찾아요 — 누가 수비 · 지명타자로 나가는지와 타순. 후보 칸 · 투수는 그대로예요. 바꾸기 전에 미리 보여 줘요"}>
-      {blBusy ? "계산 중…" : "⚡ 베스트 라인업"}
+      {blBusy ? "계산 중…" : mob && bulbOn() ? "⚡ 베스트" : "⚡ 베스트 라인업"}
+    </button>);
+  };
+  /* 💡 전구갈이 추천 — 덱 전체를 보는 기능이라 타선 머리에만, 스킬분해 왼쪽에. 이벤트가 끝나면(bulbOn) 단추가 사라지고 폰의 '⚡ 베스트'도 원래 이름으로 돌아간다.
+     누르는 순간의 덱(선수 · 자리 · 설정)을 찍어 창에 넘긴다 — 창이 떠 있는 동안 라인업이 다시 그려져도 다시 계산하지 않는다 */
+  var openBulb = function () {
+    var sd = Object.assign({}, sdState), memo = {}, rows = rankRows, showTier = lineupFull && !rankMiss.length;
+    setBulbView({ sd: sd, pick: function (slot) { if (!(slot in memo)) { var pl = byId(lm[slot]); memo[slot] = pl ? deckPl(mergePl(pl), sd) : null; } return memo[slot]; },
+      tierOf: showTier ? function (t) { var x = rankTierOf(t, rows); return x.row ? x.row.n : rows[rows.length - 1].n + " 밖"; } : null });
+  };
+  var bulbPhoto = function (pl) { var ph = getPhotos(pl.name, pl.team); return pickedPhoto(pl) || (ph && ph.length ? ph[0] : ""); };
+  var bulbBtn = function (tight) {   /* tight — 폰에서 베스트 라인업 적용 중이면 아이콘만 */
+    if (!bulbOn()) return null;
+    var ok = !peakOn && lineupSlots.some(function (s) { return !!byId(lm[s]); });
+    return (<button onClick={openBulb} disabled={!ok} aria-label="전구갈이 추천" className={"bulb-btn" + (tight ? " sk-btn-tight" : "")}
+      title={peakOn ? "고점판독 중에는 쓸 수 없어요 — '현실로 돌아오기' 뒤에 눌러 주세요" : !ok ? "라인업에 선수를 넣으면 쓸 수 있어요"
+        : "스킬 마블 '메이저 스킬 변경'(전구갈이)을 누구의 어떤 스킬에 쓰면 좋은지 추천하고, 랜덤으로 돌려 볼 수 있어요. 덱은 바뀌지 않아요"}
+      style={{ display: "inline-flex", alignItems: "center", gap: 4, padding: mob ? "4px 8px" : "4px 10px", fontSize: 12, fontWeight: 800, borderRadius: 7, whiteSpace: "nowrap", fontFamily: "inherit",
+        cursor: ok ? "pointer" : "default", opacity: ok ? 1 : 0.45, border: "1px solid #FFC93C", color: "#1a1300", background: "linear-gradient(135deg,#FFE08A,#FFC93C)" }}>
+      {"💡"}{tight ? null : <span>{mob ? "전구" : "전구갈이 추천"}</span>}
     </button>);
   };
   /* 🧩 스킬분해 — 타선 · 선발 · 중계 · 마무리 머리에 같은 단추(한 번 누르면 모든 표가 같이 바뀜) */
@@ -7973,6 +8033,8 @@ function LineupPage(p) {
       {batwMore && batwPrev !== null && (<BatWtNoticeModal mobile={mob} prev={batwPrev} now={totalScore} onClose={function () { setBatwMore(false); }} />)}
       {blView && (<BestLineupModal mobile={mob} view={blView} lm={lm} plOf={function (id) { var x = byId(id); return x ? (mergePl(x) || x) : null; }}
         onApply={applyBest} onClose={function () { setBlView(null); }} />)}
+      {bulbView && (<BulbGuard onClose={bulbClose}><React.Suspense fallback={<div role="status" style={{ position: "fixed", inset: 0, zIndex: 230, background: "rgba(0,0,0,0.6)", display: "flex", alignItems: "center", justifyContent: "center", color: "#FFE08A", fontSize: 14, fontWeight: 700 }}>{"💡 전구갈이를 여는 중…"}</div>}>
+        <BulbSwapView view={bulbView} api={bulbApi()} photoOf={bulbPhoto} mobile={mob} onClose={bulbClose} /></React.Suspense></BulbGuard>)}
       {wtOpen && (function () { var x = lBats[wtOpen.idx]; if (!x || !x.pl || x.slot !== wtOpen.slot) return null;
         return (<BatWeightModal mobile={mob} idx={wtOpen.idx} name={x.pl.name} calc={calcBatSD(x.pl, x.slot)} onClose={function () { setWtOpen(null); }} />); })()}
       {rankOpen && lineupFull && (<RankTierModal mobile={mob} rows={rankRows} score={totalScore} peak={peakOn} miss={rankMiss}
@@ -8022,7 +8084,7 @@ function LineupPage(p) {
 
       {/* Tables */}
       <div style={{ background: "var(--card)", borderRadius: 12, border: "1px solid var(--bd)", overflow: "hidden", marginBottom: 12 }}>
-        <SH title="타선" icon="⚔️" count={diamondPl + "/9"} cntCls={mob && blUndo ? "sk-hide" : "sk-cnt-n"} color="#FFD54F" right={<React.Fragment>{splitBtn(mob && !!blUndo)}{blHeadEl(realTotal)}</React.Fragment>} />{rcvStrip("bat")}{skSplit && mob && (<div style={{ display: "flex", alignItems: "center", gap: 6, padding: "4px 10px", fontSize: 11, color: "var(--td)", borderBottom: "1px solid var(--bd)" }}><i style={{ display: "inline-block", width: 14, height: 7, borderRadius: 4, background: "linear-gradient(90deg,#EF535066,#EF5350)" }} />{"막대 속 기본"}<i style={{ display: "inline-block", width: 10, height: 7, borderRadius: 4, background: "linear-gradient(90deg,#FFE9A8," + SPLIT_GOLD + ")", marginLeft: 4 }} /><b style={{ color: "var(--vf-gold)" }}>{"+스킬"}</b>{"→ 끝의 합친 값"}</div>)}
+        <SH title="타선" icon="⚔️" count={diamondPl + "/9"} cntCls={mob && blUndo ? "sk-hide" : "sk-cnt-n" + (bulbOn() ? " sk-cnt-b" : "")} color="#FFD54F" right={<React.Fragment>{bulbBtn(mob && !!blUndo)}{splitBtn(mob && !!blUndo)}{blHeadEl(realTotal)}</React.Fragment>} />{rcvStrip("bat")}{skSplit && mob && (<div style={{ display: "flex", alignItems: "center", gap: 6, padding: "4px 10px", fontSize: 11, color: "var(--td)", borderBottom: "1px solid var(--bd)" }}><i style={{ display: "inline-block", width: 14, height: 7, borderRadius: 4, background: "linear-gradient(90deg,#EF535066,#EF5350)" }} />{"막대 속 기본"}<i style={{ display: "inline-block", width: 10, height: 7, borderRadius: 4, background: "linear-gradient(90deg,#FFE9A8," + SPLIT_GOLD + ")", marginLeft: 4 }} /><b style={{ color: "var(--vf-gold)" }}>{"+스킬"}</b>{"→ 끝의 합친 값"}</div>)}
         <div style={{ overflowX: "auto" }}>{!mob && (<LineupHead first="타자" split={skSplit} />)}{lBats.map(function(x, i) { return batRow(x.slot, x.pl, i); })}</div>
       </div>
       <div style={{ background: "var(--card)", borderRadius: 12, border: "1px solid var(--bd)", overflow: "hidden", marginBottom: 12 }}>
@@ -15556,6 +15618,8 @@ export default function App(){
     .light input::placeholder{color:var(--td);}\
     @media (max-width:340px){.nav-beta{display:none;}}.lu-arrow{opacity:0;transition:opacity 0.15s;}.lu-row:hover .lu-arrow{opacity:1;}@media (hover:none){.lu-arrow{opacity:0.45;}}\
     .dm-drag{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;}.dm-drag img{-webkit-user-drag:none;pointer-events:none;}\
+    @media (max-width:389px){.sk-cnt-b{display:none;}}\
+    @keyframes bulbGlow{0%,100%{box-shadow:0 0 4px rgba(255,201,60,0.3);}50%{box-shadow:0 0 15px rgba(255,201,60,0.8);}}.bulb-btn:not(:disabled){animation:bulbGlow 2.8s ease-in-out infinite;}@media (prefers-reduced-motion:reduce){.bulb-btn:not(:disabled){animation:none;}}\
     @keyframes skGlow{0%{text-shadow:0 0 0 rgba(255,201,60,0);}35%{text-shadow:0 0 12px rgba(255,201,60,0.95),0 0 2px rgba(255,201,60,0.9);}100%{text-shadow:0 0 0 rgba(255,201,60,0);}}.sk-glow{animation:skGlow 0.9s ease-out both;}.sk-btn-tight .sk-btn-txt{display:none;}.sk-box{display:flex;align-items:center;column-gap:10px;row-gap:5px;width:100%;}.sk-chips{display:flex;flex-direction:column;gap:3px;min-width:0;}@keyframes skFade{from{opacity:0;}to{opacity:1;}}.sk-fadein{animation:skFade 0.35s ease both;}.sk-shine{position:absolute;top:0;bottom:0;left:0;width:60%;background:linear-gradient(90deg,transparent,rgba(255,255,255,0.75),transparent);transform:translateX(-120%);animation:skShine 0.8s ease-out both;}@keyframes skShine{from{transform:translateX(-120%);}to{transform:translateX(260%);}}@media (hover:hover){.sk-bar:hover{filter:brightness(1.12);}}@container (max-width:339px){.sk-box{flex-wrap:wrap;}.sk-chips{flex-direction:row;flex-wrap:wrap;flex-basis:100%;}}.sk-hide{display:none;}@media (max-width:359px){.sk-btn-txt{display:none;}.sk-cnt-n{display:none;}}@media (prefers-reduced-motion:reduce){.sk-anim{transition:none!important;}.sk-glow,.sk-fadein{animation:none!important;}.sk-shine{display:none;}}\
     select{-webkit-appearance:none;appearance:none;background-image:url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%238b949e' d='M6 8L1 3h10z'/%3E%3C/svg%3E\");background-repeat:no-repeat;background-position:right 8px center;padding-right:24px;}\
     input[type=number]{-moz-appearance:textfield;}input[type=number]::-webkit-inner-spin-button{-webkit-appearance:none;margin:0;}\
