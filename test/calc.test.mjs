@@ -4288,7 +4288,7 @@ __setScoreVer('v11');
   eqs('차이 21 이면 구속 +2 · 지구력 +1 · 변화 +1', gs(L_gains(false, { vel: 100 }, [src(5, { vel: 121 })])), 'c1 sta1 vel2');
   eqs('레벨 9 는 Lv5 줄만 (제구 차이는 안 봄)', gs(L_gains(false, { vel: 100, ctl: 100 }, [src(9, { vel: 106, ctl: 130 })])), 'vel1');
   eqs('리더보다 높으면 없음', gs(L_gains(false, { vel: 150 }, [src(20, { vel: 120 })])), '');
-  eq('레벨 0 ~ 21 로 자름 · 숫자 아니면 0', L_lv(25) * 100 + L_lv('x') + L_lv(-3), 2100);
+  eq('레벨 0 ~ 24 로 자름 · 숫자 아니면 0', L_lv(25) * 100 + L_lv('x') + L_lv(-3), 2400);
 
   /* Y 덱(11-19 LD플레이어, 한화) — 주장 폰세 · 투수조장 류현진 Lv10, 유니폼 변 2 · 구 2. 게임 종합 · 라커룸 줄 그대로.
      받는 선수 값 = 종합 − 라커룸 + 유니폼(리더 버프만 뺀 값). 라커룸 − 유니폼 = 리더 몫 이어야 한다. 순서 [구속, 변화, 구위, 제구, 지구력, 수비] */
@@ -4377,16 +4377,26 @@ __setScoreVer('v11');
   const down = []; Object.keys(L_SELF).forEach((k) => { const ls = Object.keys(L_SELF[k]).map(Number).sort((x, y) => x - y);
     ls.slice(1).forEach((lv, i) => { const a0 = L_SELF[k][ls[i]], b0 = L_SELF[k][lv]; Object.keys(a0).forEach((st) => { if ((b0[st] || 0) < a0[st]) down.push(k + ' ' + ls[i] + '→' + lv + ' ' + st); }); }); });
   eqs('레벨 표 — 레벨이 오르면 줄지 않는다', down.join(', ') || '없음', '없음');
-  /* 11-24 사용자: 주장(타자 · 투수) · 투수조장 모두 21렙까지 — 세 표 1 ~ 21렙 빈틈 없이, 21 위는 사이트에 안 옮김 */
-  eq('사이트 최대 리더 레벨 21', L_MAX, 21);
+  /* 12-03 사용자: 주장(타자 · 투수) · 투수조장 모두 24렙까지 — 세 표 1 ~ 24렙 빈틈 없이, 24 위는 사이트에 안 옮김 (11-24 는 21렙까지였음) */
+  eq('사이트 최대 리더 레벨 24', L_MAX, 24);
   const holes = []; Object.keys(L_SELF).forEach((k) => { for (let lv = 1; lv <= L_MAX; lv++) if (!L_SELF[k][lv]) holes.push(k + ' ' + lv);
     Object.keys(L_SELF[k]).forEach((lv) => { if (+lv > L_MAX) holes.push(k + ' ' + lv + '(최대 넘음)'); }); });
-  eqs('세 표 모두 1 ~ 21렙 빈칸 없음', holes.join(', ') || '없음', '없음');
+  eqs('세 표 모두 1 ~ 24렙 빈칸 없음', holes.join(', ') || '없음', '없음');
   const sumBad = []; for (let lv = 1; lv <= L_MAX; lv++) { const ss = Object.keys(L_SELF).map((k) => Object.values(L_SELF[k][lv] || {}).reduce((x, y) => x + y, 0));
     if (new Set(ss).size !== 1) sumBad.push(lv + ':' + ss.join('/')); }
-  eqs('레벨마다 세 표 합계가 같다 (10:12 · 15:20 · 20:36 · 21:38)', sumBad.join(' ') || '같음', '같음');
+  eqs('레벨마다 세 표 합계가 같다 (10:12 · 15:20 · 20:36 · 21:38 · 24:44)', sumBad.join(' ') || '같음', '같음');
   eq('21렙 합계 38', Object.values(L_SELF['주장(타자)'][21]).reduce((x, y) => x + y, 0), 38);
   eq('레벨 21 은 그대로 21', L_lv(21), 21);
+  /* 12-03 — 22 ~ 24렙. 주장(타자)는 시즌 242 · 243 게임 숫자(22 = 8덱 · 23 = 6덱 + 사진 · 24 = 1덱 + 사진, 12-03 최신화 롯데 덱 이대호 22렙도 라인업 63/63) */
+  eq('24렙 합계 44 · 레벨 24 는 그대로 24', Object.values(L_SELF['주장(타자)'][24]).reduce((x, y) => x + y, 0) * 100 + L_lv(24), 4424);
+  eqs('주장(타자) 22 · 23 · 24렙 = 게임 숫자', [22, 23, 24].map((lv) => ['p', 'a', 'e', 'n', 'run', 'def'].map((k) => L_SELF['주장(타자)'][lv][k]).join(' ')).join(' / '), '7 8 8 5 6 6 / 8 8 8 5 7 6 / 8 8 9 5 7 7');
+  /* 20렙부터 세 표 모두 '고른 바탕(칸 차이 1 이하) + 고정 덧셈(20렙 값 − 모두 6)' — 타자는 21 ~ 24 게임 숫자로 확인, 투수 두 표 22 ~ 24 는 이 꼴로 맞춘 추정 */
+  const shapeBad = []; Object.keys(L_SELF).forEach((k) => { const ks = Object.keys(L_SELF[k][20]), off = {}; ks.forEach((st) => { off[st] = L_SELF[k][20][st] - 6; });
+    for (let lv = 20; lv <= L_MAX; lv++) { const b = ks.map((st) => L_SELF[k][lv][st] - off[st]); if (Math.max(...b) - Math.min(...b) > 1) shapeBad.push(k + ' ' + lv); } });
+  eqs('20렙부터 고른 바탕 + 고정 덧셈 (세 표)', shapeBad.join(', ') || '맞음', '맞음');
+  eqs('투수 바탕 23렙 = 모두 7 (주장(투수) 23 · 투수조장 23 − 덧셈)', ['c', 's', 'ctl', 'vel', 'sta', 'def'].map((k) => L_SELF['주장(투수)'][23][k]).join('') + ' / ' + ['c', 's', 'ctl', 'vel', 'sta', 'def'].map((k) => L_SELF['투수조장'][23][k] - L_SELF['투수조장'][20][k] + 6).join(''), '777777 / 777777');
+  eqs('24렙 영향력 = 20렙 줄까지 (타자 24렙 덱으로 확인 · 25 · 30 줄은 모름)', gs(L_gains(true, { p: 100, a: 100, e: 100, n: 100 }, [src(24, { p: 130, a: 130, e: 130, n: 130 })])),
+    gs(L_gains(true, { p: 100, a: 100, e: 100, n: 100 }, [src(20, { p: 130, a: 130, e: 130, n: 130 })])));
   eqs('21렙 영향력 = 20렙 줄까지 (25 · 30 줄은 모름)', gs(L_gains(false, { vel: 100, ctl: 100, c: 100, s: 100 }, [src(21, { vel: 130, ctl: 130, c: 130, s: 130 })])),
     gs(L_gains(false, { vel: 100, ctl: 100, c: 100, s: 100 }, [src(20, { vel: 130, ctl: 130, c: 130, s: 130 })])));
   /* 21렙 투수 주장(게임의 투수조장) — 직접 넣은 값(구속 1) 대신 표 값이 리더 본인에게 */
