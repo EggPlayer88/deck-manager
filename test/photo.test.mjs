@@ -10,7 +10,10 @@ import os from 'node:os';
 import {
   encodeName, decodeName, playerNameFromStorageName, buildManifest, walkImages, parsePhotoName,
   findShadowed, newestFirst, photoIndex, alivePhoto,
+  SMALL_DIR, SMALL_W, SMALL_H, SMALL_QUALITY, smallUrlOf, smallPhoto,
 } from '../scripts/photo-lib.mjs';
+import { TEAM_LOGO_SMALL } from '../src/team-logos.js';
+import { TEAMS as LOGO_TEAMS, encodeTeamName } from '../scripts/team-logos.mjs';
 
 let pass = 0, fail = 0;
 function eq(label, got, want) {
@@ -96,6 +99,51 @@ console.log('\n[고른 사진] 지워졌으면 비워서 기본 사진으로 —
   eq('목록을 못 받았으면 그대로', alivePhoto(u('폰세1', '.png'), null), u('폰세1', '.png'));
   eq('목록이 비어 있으면 그대로', alivePhoto(u('폰세1', '.png'), photoIndex({})), u('폰세1', '.png'));
   eq('고른 사진이 없으면 빈 값', [alivePhoto('', ix), alivePhoto(undefined, ix), alivePhoto(null, ix), alivePhoto(3, ix)], ['', '', '', '']);
+}
+
+console.log('\n[작은 사진] s/ 폴더에 같은 이름 — 매니페스트에 s:1 이 붙은 것만 작은 주소로');
+{
+  const B = 'https://abc.supabase.co/storage/v1/object/public/player-photos/';
+  eq('폴더 이름은 s/', SMALL_DIR, 's/');
+  eq('원본 주소 → 작은 주소', smallUrlOf(B + 'AC15C815D6381.webp'), B + 's/AC15C815D6381.webp');
+  eq('옛 .png 도 이름 그대로 (내용은 WebP)', smallUrlOf(B + 'C774C2B9C5FD1.png'), B + 's/C774C2B9C5FD1.png');
+  eq('쿼리는 떼어 낸다', smallUrlOf(B + 'AC15C815D6381.webp?v=3'), B + 's/AC15C815D6381.webp');
+  const m = buildManifest([{ name: 'A1.webp' }, { name: 'B1.webp' }, { name: 'C1.png' }], new Set(['A1.webp', 'C1.png']));
+  eq('작은 사진이 있는 항목에만 s:1', [m.photos['A'][''][0], m.photos['B'][''][0], m.photos['C'][''][0]],
+    [{ f: 'A1.webp', s: 1 }, { f: 'B1.webp' }, { f: 'C1.png', s: 1 }]);
+  eq('배열로 줘도 된다', buildManifest([{ name: 'A1.webp' }], ['A1.webp']).photos['A'][''][0], { f: 'A1.webp', s: 1 });
+  eq('안 주면 예전과 똑같다', buildManifest([{ name: 'A1.webp' }]).photos['A'][''][0], { f: 'A1.webp' });
+  const small = new Set([B + 'A1.webp', B + 'C1.png']);
+  eq('있으면 작은 주소', smallPhoto(B + 'A1.webp', small), B + 's/A1.webp');
+  eq('고른 사진(쿼리 붙음)도 작은 주소', smallPhoto(B + 'A1.webp?v=2', small), B + 's/A1.webp');
+  eq('없으면 원본 그대로', smallPhoto(B + 'B1.webp', small), B + 'B1.webp');
+  eq('목록을 못 받았으면 원본 그대로', smallPhoto(B + 'A1.webp', null), B + 'A1.webp');
+  eq('다른 주소 · 직접 넣은 그림은 그대로', [smallPhoto('https://example.com/a.png', small), smallPhoto('data:image/png;base64,AAAA', small)],
+    ['https://example.com/a.png', 'data:image/png;base64,AAAA']);
+  eq('빈 값은 빈 문자열', [smallPhoto('', small), smallPhoto(undefined, small), smallPhoto(null, small)], ['', '', '']);
+  eq('크기는 240×360 (카드 최대 80×120 × 화면 배율 3)', [SMALL_W, SMALL_H], [240, 360]);
+
+  /* sync-photos.mjs 의 processSmall 과 같은 설정 — 투명 배경 · 비율 · 자르지 않음 */
+  const tall = await sharp({ create: { width: 1024, height: 1536, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } })
+    .composite([{ input: await sharp({ create: { width: 300, height: 300, channels: 4, background: { r: 250, g: 240, b: 220, alpha: 1 } } }).png().toBuffer(), top: 100, left: 362 }])
+    .png().toBuffer();
+  const s = await sharp(tall).rotate().resize(SMALL_W, SMALL_H, { fit: 'inside', withoutEnlargement: true })
+    .webp({ quality: SMALL_QUALITY, alphaQuality: 100, effort: 6 }).toBuffer({ resolveWithObject: true });
+  eq('작은 사진도 WebP · 알파 유지', [s.info.format, s.info.channels], ['webp', 4]);
+  eq('작은 사진도 2:3 그대로', [s.info.width, s.info.height], [240, 360]);
+}
+
+console.log('\n[팀 로고] 카드용 작은 로고가 사이트 코드에 열 팀 모두');
+{
+  const keys = LOGO_TEAMS.map((t) => encodeTeamName(t) + '_1');
+  eq('열 팀 다 있다', keys.filter((k) => TEAM_LOGO_SMALL[k]).length, 10);
+  eq('키는 supabase.js 와 같은 이름 규칙(영문은 대문자)', [encodeTeamName('Lg'), encodeTeamName('기아')], ['LG', 'AE30C544']);
+  const sizes = keys.map((k) => Buffer.from(TEAM_LOGO_SMALL[k].split(',')[1], 'base64'));
+  eq('모두 WebP data 주소', keys.every((k) => /^data:image\/webp;base64,/.test(TEAM_LOGO_SMALL[k])), true);
+  eq('한 장에 8KB 아래 (원본은 280KB ~ 2.3MB)', sizes.every((b) => b.length < 8 * 1024), true);
+  const metas = await Promise.all(sizes.map((b) => sharp(b).metadata()));
+  eq('투명도가 살아 있다 (카드에서 screen 섞기)', metas.every((x) => x.hasAlpha), true);
+  eq('긴 변 128px', metas.every((x) => Math.max(x.width, x.height) === 128), true);
 }
 
 console.log('\n[사진 변환] 투명 배경을 지키고, 자르지 않는다');

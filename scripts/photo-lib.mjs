@@ -5,6 +5,36 @@ export const PHOTO_BUCKET = 'player-photos';
 /* 매니페스트도 같은 버킷에 둔다. 이름이 '_' 로 시작하므로 선수 사진과 섞이지 않는다. */
 export const MANIFEST_FILE = '_index.json';
 
+/* ── 목록용 작은 사진 (2026-12-07) ──
+   카드는 가장 커도 80×120 CSS px(사진 칸)이라 600×900 원본이 필요 없다. 화면 배율 3 인 폰에서도
+   240×360 이면 충분하다. 그래서 같은 버킷의 s/ 폴더에 같은 파일명으로 작은 사진을 따로 둔다.
+     원본   player-photos/AC15C815D6381.webp   600×900 · 평균 약 65KB
+     작은것 player-photos/s/AC15C815D6381.webp 240×360 · 평균 약 15KB (원본의 약 1/4)
+   파일명이 .png 로 끝나는 옛 사진도 s/ 쪽 내용은 WebP 다(올릴 때 contentType 을 image/webp 로 준다).
+   이름을 원본과 똑같이 둬야 덱에 저장된 '고른 사진'(원본 주소)도 그대로 작은 주소로 바꿀 수 있다.
+   작은 사진이 있는 항목에만 매니페스트에 s:1 을 붙인다 — 없으면 앱은 원본을 그대로 쓴다.
+   원본은 공유 그림(캔버스로 크게 그림)에만 쓴다. 비율 · 자르지 않음 규칙은 원본과 같다. */
+export const SMALL_DIR = 's/';
+export const SMALL_W = 240;
+export const SMALL_H = 360;
+export const SMALL_QUALITY = 82;
+
+/* 원본 주소 → 작은 사진 주소 (파일명 앞에 s/ 를 끼운다). 쿼리는 떼어 낸다 */
+export function smallUrlOf(url) {
+  const u = String(url || '').split('?')[0];
+  const i = u.lastIndexOf('/');
+  return i < 0 ? u : u.slice(0, i + 1) + SMALL_DIR + u.slice(i + 1);
+}
+
+/* 화면에 보일 사진 — 작은 사진이 있으면 그 주소, 없으면 받은 주소 그대로.
+   small = 작은 사진이 있는 원본 주소 모음(Set, 매니페스트의 s:1). 못 받았으면 원본을 쓴다. */
+export function smallPhoto(url, small) {
+  if (!url || typeof url !== 'string') return '';
+  if (!small || !small.size) return url;
+  const k = url.split('?')[0];
+  return small.has(k) ? smallUrlOf(k) : url;
+}
+
 /* 선수 이름 → 파일명: 유니코드 코드포인트를 4자리 16진수로.
    "김도영" → "AE40B3C4C601", ASCII 는 그대로. src/supabase.js 의 encodeName 과 동일. */
 export function encodeName(name) {
@@ -95,13 +125,14 @@ export function playerNameFromStorageName(storageName) {
   return parsePhotoName(storageName).name;
 }
 
-/* 버킷 전체 목록. storage.list 의 기본 limit 은 100 이라 반드시 페이지를 넘겨야 한다. */
-export async function listAllFiles(supabase, bucket = PHOTO_BUCKET) {
+/* 버킷 전체 목록. storage.list 의 기본 limit 은 100 이라 반드시 페이지를 넘겨야 한다.
+   folder 를 주면 그 폴더 안(이름은 폴더를 뺀 파일명) — 작은 사진 목록은 listAllFiles(sb, 버킷, 's') */
+export async function listAllFiles(supabase, bucket = PHOTO_BUCKET, folder = '') {
   const PAGE = 1000;
   const out = [];
   for (let offset = 0; ; offset += PAGE) {
     const { data, error } = await supabase.storage.from(bucket)
-      .list('', { limit: PAGE, offset, sortBy: { column: 'name', order: 'asc' } });
+      .list(folder, { limit: PAGE, offset, sortBy: { column: 'name', order: 'asc' } });
     if (error) throw new Error(`버킷 목록 실패: ${error.message}`);
     if (!data || data.length === 0) break;
     out.push(...data);
@@ -115,14 +146,18 @@ export async function listAllFiles(supabase, bucket = PHOTO_BUCKET) {
 
    카드에서의 세로 위치는 매니페스트에 담지 않는다. 앱이 모든 사진에 같은 고정값을 쓴다.
    위치를 사진마다 다르게 하면 사진을 만들 때 어디가 잘릴지 예측할 수 없어서,
-   "규격에 맞춰 만든다" 는 전제가 무너진다. (deck-manager.jsx 의 PHOTO_POS) */
-export function buildManifest(files) {
+   "규격에 맞춰 만든다" 는 전제가 무너진다. (deck-manager.jsx 의 PHOTO_POS)
+
+   small 은 s/ 폴더에 작은 사진이 있는 파일명 모음(Set 또는 배열, 폴더를 뺀 이름).
+   있는 것만 항목에 s:1 을 붙인다 — 예전 앱은 이 칸을 모르고 지나치므로 그대로 돈다. */
+export function buildManifest(files, small) {
+  const has = small instanceof Set ? small : new Set(small || []);
   const photos = {};
   for (const f of files) {
     const { name, team } = parsePhotoName(f.name);
     if (!name) continue;
     const byTeam = photos[name] = photos[name] || {};
-    (byTeam[team] = byTeam[team] || []).push({ f: f.name });
+    (byTeam[team] = byTeam[team] || []).push(has.has(f.name) ? { f: f.name, s: 1 } : { f: f.name });
   }
   /* 같은 선수·같은 팀의 사진은 번호가 큰 것(새 사진)이 먼저 — 이승엽2, 이승엽1 */
   for (const byTeam of Object.values(photos))

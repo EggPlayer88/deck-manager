@@ -2,7 +2,8 @@ import { createClient } from '@supabase/supabase-js';
 /* 선수 사진의 이름↔파일명 인코딩 규칙은 scripts/photo-lib.mjs 한 곳에만 둔다.
    올리는 쪽(npm run photos)과 읽는 쪽(이 파일)이 같은 규칙을 써야 하므로,
    복사해 두면 한쪽만 바뀌었을 때 이미 올라간 사진을 통째로 못 찾게 된다. */
-import { PHOTO_BUCKET, MANIFEST_FILE, encodeName, decodeName, buildManifest, parsePhotoName, newestFirst } from '../scripts/photo-lib.mjs';
+import { PHOTO_BUCKET, MANIFEST_FILE, SMALL_DIR, encodeName, decodeName, buildManifest, parsePhotoName, newestFirst } from '../scripts/photo-lib.mjs';
+import { TEAM_LOGO_SMALL } from './team-logos.js';
 
 var SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL || '';
 var SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || '';
@@ -317,7 +318,9 @@ export async function deleteGlobalPlayer(id) {
 
 /* ── 선수 사진 (player-photos 버킷) ── */
 
-export async function uploadPlayerPhoto(file, originalFileName) {
+/* small 을 주면 목록용 작은 사진도 s/ 폴더에 같은 이름으로 올린다(scripts/photo-lib.mjs 의 SMALL_DIR).
+   작은 사진이 실패해도 원본은 성공으로 본다 — 앱은 작은 사진이 없으면 원본을 쓴다. */
+export async function uploadPlayerPhoto(file, originalFileName, small) {
   if (!supabase) return null;
   var ext = originalFileName.split('.').pop().toLowerCase();
   var baseName = originalFileName.replace(/\.[^.]+$/, '');
@@ -326,6 +329,11 @@ export async function uploadPlayerPhoto(file, originalFileName) {
     .from(PHOTO_BUCKET)
     .upload(safeFileName, file, { upsert: true, contentType: file.type });
   if (error) { console.error('uploadPlayerPhoto error:', error); return null; }
+  if (small) {
+    var rs = await supabase.storage.from(PHOTO_BUCKET)
+      .upload(SMALL_DIR + safeFileName, small, { upsert: true, contentType: small.type || 'image/webp' });
+    if (rs.error) console.warn('[photo] 작은 사진 올리기 실패 — 원본으로 보입니다:', rs.error.message);
+  }
   var { data: urlData } = supabase.storage.from(PHOTO_BUCKET).getPublicUrl(safeFileName);
   return urlData?.publicUrl || null;
 }
@@ -350,6 +358,21 @@ async function listAllPhotoFiles() {
   });
 }
 
+/* s/ 폴더(목록용 작은 사진)의 파일명 모음 — 매니페스트를 다시 쓸 때 s:1 을 붙이려고 */
+async function listSmallPhotoNames() {
+  var names = new Set();
+  if (!supabase) return names;
+  var PAGE = 1000;
+  for (var offset = 0; ; offset += PAGE) {
+    var r = await supabase.storage.from(PHOTO_BUCKET)
+      .list(SMALL_DIR.replace(/\/$/, ''), { limit: PAGE, offset: offset, sortBy: { column: 'name', order: 'asc' } });
+    if (r.error || !r.data) break;
+    r.data.forEach(function (f) { if (f.name && /\.(jpe?g|png|webp)$/i.test(f.name)) names.add(f.name); });
+    if (r.data.length < PAGE) break;
+  }
+  return names;
+}
+
 export function photoPublicUrl(storageName) {
   if (!SUPABASE_URL || !storageName) return '';
   return SUPABASE_URL + '/storage/v1/object/public/' + PHOTO_BUCKET + '/' + storageName;
@@ -357,15 +380,25 @@ export function photoPublicUrl(storageName) {
 
 /* 매니페스트를 못 받았을 때 한 선수의 사진 — 매니페스트와 같은 모양 { 팀: [url…] } 으로 돌려준다.
    팀을 안 가리고 한 줄로 섞으면, 번호가 큰 다른 팀 사진이 카드의 기본이 될 수 있다 */
+/* 버킷 목록(853장 · 한 번에 압축 84KB, CDN 캐시 안 됨)은 한 번만 받아 선수마다 나눠 쓴다 — 예전엔 라인업 선수마다 따로 받았다.
+   빈 목록(받기 실패)은 기억하지 않는다 — 다음 선수 때 다시 시도한다 (2026-12-07) */
+var _photoListOnce = null;
 export async function listPlayerPhotos(playerName) {
   if (!supabase || !playerName) return {};
-  var m = normalizeManifest(buildManifest(await listAllPhotoFiles()));
+  if (!_photoListOnce) {
+    _photoListOnce = listAllPhotoFiles().then(function (files) {
+      if (!files.length) _photoListOnce = null;
+      return normalizeManifest(buildManifest(files));
+    }, function () { _photoListOnce = null; return null; });
+  }
+  var m = await _photoListOnce;
   return (m && m.photos[playerName]) || {};
 }
 
 export async function deletePlayerPhoto(fileName) {
   if (!supabase) return false;
-  var { error } = await supabase.storage.from(PHOTO_BUCKET).remove([fileName]);
+  /* 작은 사진(s/ 같은 이름)도 같이 지운다 — 없으면 그냥 지나간다 */
+  var { error } = await supabase.storage.from(PHOTO_BUCKET).remove([fileName, SMALL_DIR + fileName]);
   return !error;
 }
 
@@ -404,7 +437,10 @@ export async function listAllPhotos() {
    옛 파일이 남아 있어도 화면이 깨지지 않게 하기 위해서다. */
 function normalizeManifest(m) {
   if (!m || !m.photos) return null;
+  /* 작은 사진(s:1)이 있는 원본 주소 모음 — 화면은 이 주소를 s/ 주소로 바꿔 받는다 (photo-lib 의 smallPhoto) */
+  var small = new Set();
   var toUrls = function (list) {
+    (list || []).forEach(function (e) { if (e && e.f && e.s) small.add(photoPublicUrl(e.f)); });
     return (list || []).filter(function (e) { return e && e.f; }).map(function (e) { return e.f; })
       .sort(newestFirst).map(photoPublicUrl);
   };
@@ -423,15 +459,16 @@ function normalizeManifest(m) {
     }
     if (Object.keys(byTeam).length) photos[name] = byTeam;
   });
-  return { photos: photos, updatedAt: m.updatedAt || '' };
+  return { photos: photos, updatedAt: m.updatedAt || '', small: small };
 }
 
 export async function loadPhotoManifest() {
   if (!SUPABASE_URL) return null;
   try {
-    /* CDN 캐시를 피하려고 분 단위로 바뀌는 값을 붙인다 (업로드 때 cacheControl 60 과 맞춤) */
-    var bust = Math.floor(Date.now() / 60000);
-    var res = await fetch(photoPublicUrl(MANIFEST_FILE) + '?v=' + bust);
+    /* 브라우저가 저장해 둔 것을 쓰되, 매번 바뀌었는지만 묻는다(no-cache → If-None-Match → 안 바뀌면 304, 본문 0바이트).
+       예전에는 분 단위 ?v= 를 붙여 열 때마다 약 10KB(압축)를 새로 받았다 — Smart CDN 은 쿼리가 달라도
+       같은 캐시를 주므로 ?v= 로 더 새것을 받지도 못했다. 사진을 올린 뒤 반영까지는 전처럼 최대 1분(CDN 무효화). */
+    var res = await fetch(photoPublicUrl(MANIFEST_FILE), { cache: 'no-cache' });
     if (!res.ok) return null;
     return normalizeManifest(await res.json());
   } catch (e) {
@@ -446,7 +483,7 @@ export async function loadPhotoManifest() {
 export async function rebuildPhotoManifest() {
   if (!supabase) return null;
   var files = await listAllPhotoFiles();
-  var manifest = buildManifest(files);
+  var manifest = buildManifest(files, await listSmallPhotoNames());
   var body = new Blob([JSON.stringify(manifest)], { type: 'application/json' });
   var r = await supabase.storage.from(PHOTO_BUCKET)
     .upload(MANIFEST_FILE, body, { upsert: true, contentType: 'application/json', cacheControl: '60' });
@@ -471,13 +508,19 @@ function encodeTeamName(name) {
 
 /* 팀 로고 URL 반환
    index: 1=기본, 2=레트로/과거, 3=대체
-   나중에 연도 조건에 따라 index를 다르게 전달하면 됨 */
+   나중에 연도 조건에 따라 index를 다르게 전달하면 됨
+
+   카드에 쓰는 기본 로고(1번)는 사이트 코드에 넣은 작은 로고(src/team-logos.js, 128px WebP)를 먼저 쓴다.
+   버킷의 원본은 1024px PNG 라 한 장에 280KB ~ 2.3MB 인데 카드에는 18 ~ 28px 로만 보여서,
+   라인업 한 화면에서 사진보다 로고가 더 무거웠다 (2026-12-07). 작은 로고가 없는 번호 · 팀만 버킷에서 받는다. */
 export function getTeamLogoUrl(team, index) {
-  if (!team || !SUPABASE_URL) return '';
+  if (!team) return '';
   var idx = index || 1;
+  var key = encodeTeamName(team) + '_' + idx;
+  if (TEAM_LOGO_SMALL[key]) return TEAM_LOGO_SMALL[key];
+  if (!SUPABASE_URL) return '';
   /* 팀명 인코딩 + '_' 구분자 + 인덱스 (예: AE30C544_1.png) */
-  var encoded = encodeTeamName(team) + '_' + idx + '.png';
-  return SUPABASE_URL + '/storage/v1/object/public/' + LOGO_BUCKET + '/' + encoded;
+  return SUPABASE_URL + '/storage/v1/object/public/' + LOGO_BUCKET + '/' + key + '.png';
 }
 
 export async function uploadTeamLogo(file, teamName, index) {

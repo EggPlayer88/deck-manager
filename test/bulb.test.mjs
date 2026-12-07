@@ -215,7 +215,7 @@ console.log('\n[11. 사이트 연결 · 단추가 사라지는 날]');
   ok('지금부터 바로 보인다 (이벤트 시작 전에도)', bulbOn && bulbOn(at('2026-12-01T12:00:00')) && bulbOn(at('2026-12-02T00:00:00')));
   ok('12월 22일 23시 59분까지 보이고, 23일 0시(한국 시각)에 사라진다', bulbOn && bulbOn(at('2026-12-22T23:59:59')) && !bulbOn(at('2026-12-23T00:00:00')) && !bulbOn(at('2027-03-01T00:00:00')));
   ok('창에는 덱을 저장하는 함수를 넘기지 않는다', /<BulbSwapView view=\{bulbView\} api=\{bulbApi\(\)\} photoOf=\{bulbPhoto\} mobile=\{mob\} onClose=\{bulbClose\} \/>/.test(src) && !/save|supabase|localStorage/i.test(ui.replace(/덱 저장 함수/g, '').replace(/save\(\);|g\.save\(\)/g, '')));
-  ok('선수 사진은 야구장 카드와 같은 전체 목록에서 찾는다 (막 연 직후에도 빠지지 않게)', /var bulbPhoto = function \(pl\) \{ return pickedPhoto\(pl\) \|\| getPhotoUrl\(pl\.name, pl\.team\); \};/.test(src));
+  ok('선수 사진은 야구장 카드와 같은 전체 목록에서 찾는다 (막 연 직후에도 빠지지 않게) · 작은 사진이 있으면 그것(12-07)', /var bulbPhoto = function \(pl\) \{ return cardPhoto\(pickedPhoto\(pl\) \|\| getPhotoUrl\(pl\.name, pl\.team\)\); \};/.test(src));
   const gf = /function grpOf\(slot\) \{[^}]+\}/.exec(ui), g = gf ? new Function('return ' + gf[0])() : () => '';
   ok('목록 가려 보기 — 타자 9 · 선발 5 · 불펜(마무리 포함)', BATS.every((s) => g(s) === 'bat') && SPS.every((s) => g(s) === 'sp') && RPS.concat(['RP7', 'RP8', 'CP']).every((s) => g(s) === 'rp'));
   const why = (n) => new Set([...(new RegExp('var ' + n + ' = \\{([\\s\\S]*?)\\n\\};').exec(ui) || ['', ''])[1].matchAll(/^  ([a-z0-9]+):/gm)].map((m) => m[1]));

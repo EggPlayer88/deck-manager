@@ -8,6 +8,13 @@
      npm run photos -- --prune-old       확장자만 다른 옛 사진을 지움 (아래 ⚠ 가 떴을 때)
      npm run photos -- --manifest-only   업로드 없이 매니페스트만 다시 만듦
                                          (웹 UI 로 올린 뒤 목록을 맞출 때)
+     npm run photos -- --small-only      원본은 건드리지 않고, 작은 사진이 없는 것만 만들어 올림
+     npm run photos -- --force-small     작은 사진을 전부 다시 만듦 (크기 · 화질을 바꿨을 때)
+
+   목록용 작은 사진(2026-12-07): 원본(600×900)과 함께 240×360 WebP 를 같은 버킷의 s/ 폴더에
+   같은 파일명으로 올린다. 카드 · 고르기 칸은 이걸 받는다(원본의 약 1/5). 매니페스트 항목의 s:1 이
+   '작은 사진 있음' 표시라서, 작은 사진이 없는 항목은 앱이 원본을 그대로 쓴다 — 순서가 어긋나도 안 깨진다.
+   로컬 원본이 없는 사진(웹 UI 로 올린 것 · 옛 PNG)은 버킷의 원본을 받아서 만든다.
 
    선수사진/ 아래는 폴더를 얼마든지 만들어 넣어도 된다. 하위 폴더를 전부 훑는다.
      선수사진/
@@ -34,6 +41,7 @@ import { createClient } from '@supabase/supabase-js';
 import {
   PHOTO_BUCKET, MANIFEST_FILE, encodeName, decodeName,
   listAllFiles, buildManifest, walkImages, findShadowed, TEAMS,
+  SMALL_DIR, SMALL_W, SMALL_H, SMALL_QUALITY,
 } from './photo-lib.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -59,6 +67,10 @@ const FORCE = args.includes('--force');
 const DRY = args.includes('--dry');
 const MANIFEST_ONLY = args.includes('--manifest-only');
 const PRUNE_OLD = args.includes('--prune-old');
+const SMALL_ONLY = args.includes('--small-only');
+const FORCE_SMALL = args.includes('--force-small');
+/* 1년 — 사진은 같은 이름을 덮지 않고 번호를 올려 바꾸므로 길게 둬도 된다 (작은 사진도 같은 규칙) */
+const CACHE_1Y = '31536000';
 
 const SUPABASE_URL = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '';
 const SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
@@ -104,10 +116,23 @@ async function processImage(filePath) {
   return { buffer: data, bytes: data.length, w: info.width, h: info.height };
 }
 
+/* 목록용 작은 사진 — 같은 규칙(자르지 않고 축소만, 알파 유지 WebP)으로 240×360 안에.
+   카드의 사진 칸은 가장 커도 80×120 CSS px 이라 화면 배율 3 에서도 이 크기면 된다. */
+async function processSmall(input) {
+  const { data, info } = await sharp(input)
+    .rotate()
+    .resize(SMALL_W, SMALL_H, { fit: 'inside', withoutEnlargement: true })
+    .webp({ quality: SMALL_QUALITY, alphaQuality: 100, effort: 6 })
+    .toBuffer({ resolveWithObject: true });
+  return { buffer: data, bytes: data.length, w: info.width, h: info.height, alpha: info.channels === 4 };
+}
+
 async function main() {
   let uploaded = 0, skipped = 0, failed = 0;
+  const uploadedNow = new Set();   /* 이번에 원본을 (다시) 올린 파일 — 작은 사진도 새로 만든다 */
+  const localSrc = {};             /* 버킷 파일명 → 로컬 원본 경로 (작은 사진을 원본 화질에서 만들려고) */
 
-  if (!MANIFEST_ONLY) {
+  if (!MANIFEST_ONLY && !SMALL_ONLY) {
     if (!fs.existsSync(PHOTO_DIR)) {
       fs.mkdirSync(PHOTO_DIR, { recursive: true });
       console.log('선수사진/ 폴더를 만들었습니다. 여기에 사진을 넣고 다시 실행하세요.');
@@ -152,7 +177,8 @@ async function main() {
       const storageName = encodeName(base) + '.webp';
       const hash = hashFile(src);
 
-      if (!FORCE && cache[rel] && cache[rel].hash === hash) { skipped++; continue; }
+      /* 작은 사진은 버킷의 원본과 같은 그림에서 만든다 — 안 바뀐 파일이거나 이번에 올린 파일만 로컬 원본을 쓴다 */
+      if (!FORCE && cache[rel] && cache[rel].hash === hash) { localSrc[storageName] = src; skipped++; continue; }
 
       try {
         const { buffer, bytes, w, h } = await processImage(src);
@@ -162,11 +188,13 @@ async function main() {
           console.log(`  [dry] ${rel}  ${detail}`);
         } else {
           const { error } = await supabase.storage.from(PHOTO_BUCKET)
-            .upload(storageName, buffer, { upsert: true, contentType: 'image/webp', cacheControl: '31536000' });
+            .upload(storageName, buffer, { upsert: true, contentType: 'image/webp', cacheControl: CACHE_1Y });
           if (error) throw new Error(error.message);
           cache[rel] = { hash, storageName };
           console.log(`  ↑ ${rel}  ${detail}`);
         }
+        localSrc[storageName] = src;
+        uploadedNow.add(storageName);
         uploaded++;
       } catch (e) {
         console.error(`  ✖ ${rel}: ${e.message}`);
@@ -174,11 +202,61 @@ async function main() {
       }
     }
     saveCache(cache);
+  } else if (SMALL_ONLY) {
+    /* 원본은 안 올려도, 작은 사진은 로컬 원본(높은 화질)에서 만든다.
+       단, 버킷에 올라간 것과 같은 파일일 때만(캐시의 해시가 같음) — 고쳐 놓고 아직 안 올린 사진이면
+       작은 사진과 원본이 달라지므로 그때는 버킷의 원본에서 만든다 */
+    const cache = loadCache();
+    for (const rel of walkImages(fs, path, PHOTO_DIR)) {
+      const storageName = encodeName(path.basename(rel).replace(/\.[^.]+$/, '')) + '.webp';
+      const src = path.join(PHOTO_DIR, rel);
+      if (cache[rel] && cache[rel].storageName === storageName && cache[rel].hash === hashFile(src)) localSrc[storageName] = src;
+    }
   }
 
   /* ── 매니페스트 재생성 ──
      폴더에 없고 웹 UI 로만 올린 사진도 버킷 목록에서 함께 잡힌다. */
   let bucketFiles = await listAllFiles(supabase);
+
+  /* ── 목록용 작은 사진 (s/ 폴더) ──
+     없는 것 · 이번에 원본을 다시 올린 것만 만든다 (--force-small 이면 전부).
+     로컬 원본이 있으면 거기서, 없으면(웹 UI 로 올린 것 · 옛 PNG) 버킷의 원본을 받아서 만든다. */
+  const smallNames = new Set((await listAllFiles(supabase, PHOTO_BUCKET, SMALL_DIR.replace(/\/$/, ''))).map((f) => f.name));
+  if (!MANIFEST_ONLY) {
+    const need = bucketFiles.filter((f) => FORCE_SMALL || uploadedNow.has(f.name) || !smallNames.has(f.name));
+    let made = 0, sBytes = 0, oBytes = 0, sFail = 0, fromBucket = 0;
+    if (need.length) console.log(`\n작은 사진(${SMALL_W}×${SMALL_H}) ${need.length}장 ${DRY ? '만들 예정' : '만드는 중'} — 이미 있는 것 ${smallNames.size}장`);
+    for (const f of need) {
+      try {
+        let input = localSrc[f.name] ? fs.readFileSync(localSrc[f.name]) : null;
+        if (!input) {
+          fromBucket++;
+          if (DRY) { console.log(`  [dry] ${decodeName(f.name.replace(/\.[^.]+$/, ''))}  (로컬 원본 없음 — 버킷 원본에서 만들 예정)`); continue; }
+          const { data, error } = await supabase.storage.from(PHOTO_BUCKET).download(f.name);
+          if (error) throw new Error(error.message);
+          input = Buffer.from(await data.arrayBuffer());
+        }
+        const s = await processSmall(input);
+        if (!s.alpha) throw new Error('작은 사진의 투명도가 사라졌습니다');
+        sBytes += s.bytes; oBytes += (f.metadata && f.metadata.size) || 0; made++;
+        if (!DRY) {
+          const { error } = await supabase.storage.from(PHOTO_BUCKET)
+            .upload(SMALL_DIR + f.name, s.buffer, { upsert: true, contentType: 'image/webp', cacheControl: CACHE_1Y });
+          if (error) throw new Error(error.message);
+          smallNames.add(f.name);
+        }
+      } catch (e) {
+        console.error(`  ✖ 작은 사진 ${f.name}: ${e.message}`);
+        sFail++;
+      }
+    }
+    if (need.length) {
+      const avg = made ? (sBytes / made / 1024).toFixed(1) : '0';
+      console.log(`  ${DRY ? '[dry] ' : ''}작은 사진 ${made}장 · 평균 ${avg}KB` + (oBytes ? ` (같은 원본 평균 ${(oBytes / made / 1024).toFixed(1)}KB 의 ${(sBytes / oBytes * 100).toFixed(0)}%)` : '')
+        + (fromBucket ? ` · 버킷 원본에서 ${fromBucket}장` : '') + (sFail ? ` · 실패 ${sFail}` : ''));
+      failed += sFail;
+    }
+  }
 
   /* 확장자만 다른 중복은 새 사진을 묻어 버린다. 반드시 알려 주고, 원하면 지운다. */
   const shadowed = findShadowed(bucketFiles);
@@ -191,7 +269,8 @@ async function main() {
     });
     if (PRUNE_OLD && !DRY) {
       const kill = shadowed.reduce((a, s) => a.concat(s.drop), []);
-      const { error } = await supabase.storage.from(PHOTO_BUCKET).remove(kill);
+      /* 작은 사진(s/ 같은 이름)도 같이 — 없으면 그냥 지나간다 */
+      const { error } = await supabase.storage.from(PHOTO_BUCKET).remove(kill.concat(kill.map((n) => SMALL_DIR + n)));
       if (error) die(`옛 사진 삭제 실패: ${error.message}`);
       console.log(`   → 옛 사진 ${kill.length}장을 지웠습니다.`);
       bucketFiles = await listAllFiles(supabase);
@@ -200,17 +279,18 @@ async function main() {
     }
   }
 
-  const manifest = buildManifest(bucketFiles);
+  const manifest = buildManifest(bucketFiles, smallNames);
   const playerCount = Object.keys(manifest.photos).length;
+  const smallCount = bucketFiles.filter((f) => smallNames.has(f.name)).length;
 
   if (DRY) {
-    console.log(`\n[dry] 매니페스트: 선수 ${playerCount}명 / 사진 ${bucketFiles.length}장`);
+    console.log(`\n[dry] 매니페스트: 선수 ${playerCount}명 / 사진 ${bucketFiles.length}장 (작은 사진 표시 ${smallCount}장 — dry 라 새로 만들 것은 빠짐)`);
   } else {
     const body = Buffer.from(JSON.stringify(manifest), 'utf8');
     const { error } = await supabase.storage.from(PHOTO_BUCKET)
       .upload(MANIFEST_FILE, body, { upsert: true, contentType: 'application/json', cacheControl: '60' });
     if (error) die(`매니페스트 업로드 실패: ${error.message}`);
-    console.log(`\n매니페스트 갱신: 선수 ${playerCount}명 / 사진 ${bucketFiles.length}장`);
+    console.log(`\n매니페스트 갱신: 선수 ${playerCount}명 / 사진 ${bucketFiles.length}장 / 작은 사진 ${smallCount}장`);
   }
 
   console.log(`\n완료 — 업로드 ${uploaded} · 건너뜀 ${skipped}${failed ? ` · 실패 ${failed}` : ''}\n`);

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { downloadSquadImage as downloadSquadTemplate } from "./squad-share.js";
-import { photoIndex, alivePhoto } from "../scripts/photo-lib.mjs";
+import { photoIndex, alivePhoto, smallPhoto } from "../scripts/photo-lib.mjs";
 import KboPromoBanner from "./KboPromoBanner.jsx";
 /* 클럽 라운지 — 화면은 club-lounge.jsx, 서버 일은 club-api.js. 이 파일은 덱 계산(카드 표기·점수)만 넘겨 준다 */
 import ClubLoungePage, { CLUB_IMPACT_SHORT, CLUB_SCORE_TAG } from "./club-lounge.jsx";
@@ -172,6 +172,8 @@ function isCustomCard(pl) {
 var PHOTO_CACHE = {};
 var PHOTO_MANIFEST_LOADED = false; /* 매니페스트를 받았으면 선수별 버킷 조회를 하지 않는다 */
 var PHOTO_INDEX = null; /* 매니페스트에 있는 사진 주소 모음 — 고른 사진이 지워졌는지 본다 (못 받았으면 null) */
+var PHOTO_SMALL = null; /* 목록용 작은 사진(s/ 폴더)이 있는 원본 주소 모음 — 매니페스트의 s:1 (못 받았으면 null → 원본) */
+var PHOTO_MANIFEST_WAIT = null; /* 매니페스트를 받는 약속 — 끝나기 전에는 선수별 버킷 조회로 넘어가지 않는다 */
 
 /* 카드 사진의 세로 맞춤 위치(%). 모든 사진에 같은 값을 쓴다.
 
@@ -215,6 +217,16 @@ function getPhotoUrls(name, team) { return getPhotoList(name, team); }
 /* 사용자가 고른 사진(photoUrl). 그 사진이 지워졌으면 '' — 카드는 기본 사진으로 넘어간다.
    덱에 저장된 값은 건드리지 않는다. 보여 줄 때만 이 함수를 거친다 (2026-11-30) */
 function pickedPhoto(pl) { return alivePhoto(pl && pl.photoUrl, PHOTO_INDEX); }
+/* 화면에 보일 사진 주소 — 작은 사진(240×360)이 있으면 그것, 없으면 원본(600×900).
+   카드는 가장 커도 80×120 CSS px 이라 원본은 낭비였다 (2026-12-07 Supabase 전송량 줄이기).
+   카드 · 사진 고르기 칸 · 관리 목록은 이걸 거친다. 덱에 저장하는 값과 공유 그림(캔버스)은 원본 그대로. */
+function cardPhoto(url) { return smallPhoto(url, PHOTO_SMALL); }
+/* 작은 사진을 못 받으면 원본으로 한 번 더 받는다 — <img data-full={원본} onError={photoFallback}> */
+function photoFallback(e) {
+  var el = e && e.currentTarget; if (!el) return;
+  var full = el.getAttribute("data-full");
+  if (full && el.getAttribute("src") !== full) el.setAttribute("src", full);
+}
 
 /* 사진 매니페스트(_index.json) 한 장으로 전역 캐시를 통째로 채운다.
    이게 성공하면 라인업을 열 때 선수마다 버킷을 훑던 호출이 전부 사라진다.
@@ -224,8 +236,21 @@ function applyPhotoManifest(m) {
   /* 합치지 않고 통째로 바꾼다 — 지워진 사진이 캐시에 남지 않도록 */
   PHOTO_CACHE = m.photos;
   PHOTO_INDEX = photoIndex(m.photos);
+  PHOTO_SMALL = m.small || null;
   PHOTO_MANIFEST_LOADED = true;
   return true;
+}
+/* 매니페스트는 한 번만, 처음 부른 곳에서 받기 시작한다(앱 시작 · 라인업 사진 중 먼저 오는 쪽).
+   React 는 자식 화면의 useEffect 를 부모보다 먼저 돌려서, 앱의 effect 에만 두면
+   라인업이 먼저 사진을 찾다가 선수별 버킷 조회로 새는 틈이 있었다 (2026-12-07) */
+function startPhotoManifest() {
+  if (!PHOTO_MANIFEST_WAIT) PHOTO_MANIFEST_WAIT = (async function () {
+    try {
+      var m = await loadPhotoManifest();
+      if (!applyPhotoManifest(m)) console.warn("[photo] 매니페스트 없음 — 선수별 조회로 동작합니다.");
+    } catch (e) { console.warn("[photo] 매니페스트 로드 실패:", e && e.message); }
+  })();
+  return PHOTO_MANIFEST_WAIT;
 }
 var POT_GRADES = ["C","C+","B","B+","A","A+","S","S+","SS","SS+","SR","SR+"];
 var DEFAULT_POT_SCORES = {"C":0,"C+":1,"B":2,"B+":3,"A":4,"A+":5,"S":6,"S+":7,"SS":8,"SS+":9,"SR":10,"SR+":12};
@@ -2984,7 +3009,8 @@ function PlayerCard(p) {
   var stars = pl.stars || CARD_STARS[ct] || 5;
   var starStr = "";
   for (var si = 0; si < stars; si++) starStr += "★";
-  var photoUrl = p.showPhoto ? (pl.photoUrl || "") : "";
+  var photoFull = p.showPhoto ? (pl.photoUrl || "") : "";
+  var photoUrl = cardPhoto(photoFull);   /* 작은 사진이 있으면 그것 — 실패하면 원본(photoFallback) */
 
   /* 카드종류별 테두리 두께 */
   var borderW = ct === "골든글러브" || ct === "시그니처" ? "2px" : "1.5px";
@@ -3054,7 +3080,8 @@ function PlayerCard(p) {
         overflow:"hidden",
         background: photoUrl ? "none" : "rgba(0,0,0,0.25)" }}>
         {photoUrl ? (
-          <img src={photoUrl} alt="" style={{ width:"100%", height:"100%", objectFit:"cover", objectPosition:"center "+PHOTO_POS+"%" }} />
+          <img src={photoUrl} data-full={photoFull !== photoUrl ? photoFull : undefined} onError={photoFallback} alt="" loading="lazy" decoding="async"
+            style={{ width:"100%", height:"100%", objectFit:"cover", objectPosition:"center "+PHOTO_POS+"%" }} />
         ) : (
           <span style={{ fontSize:size==="lg"?28:20, opacity:0.35 }}>{"⚾"}</span>
         )}
@@ -3688,10 +3715,12 @@ function PlayerDBPage(p){
     for(var i=0;i<files.length;i++){
       var file=files[i];
       var baseName=file.name.replace(/\.[^.]+$/,"");
-      /* 최대 600×900px 로 축소 + 알파를 지킨 채 압축 (scripts/sync-photos.mjs 와 같은 규격) */
+      /* 최대 600×900px 로 축소 + 알파를 지킨 채 압축 (scripts/sync-photos.mjs 와 같은 규격)
+         목록용 작은 사진(240×360)도 같이 만들어 s/ 에 올린다 — 못 만들면 원본만(앱은 원본을 쓴다) */
       var compressed=await compressImage(file,600,900,0.85);
+      var small=await compressImage(file,240,360,0.82).catch(function(){ return null; });
       var fileName=baseName+(compressed.type==="image/png"?".png":".webp");
-      var url=await uploadPlayerPhoto(compressed,fileName);
+      var url=await uploadPlayerPhoto(compressed,fileName,small);
       if(url){ok++;}else{fail++;}
     }
     setUploadMsg("완료: "+ok+"장 업로드"+( fail>0?" (실패 "+fail+"장)":""));
@@ -3801,7 +3830,7 @@ function PlayerDBPage(p){
                     {photos.map(function(ph){return(
                       <div key={ph.name} style={{display:"flex",flexDirection:"column",alignItems:"center",gap:4}}>
                         <div style={{position:"relative"}}>
-                          <img src={ph.url} alt={ph.name} style={{width:60,height:84,objectFit:"cover",objectPosition:"center "+PHOTO_POS+"%",borderRadius:6,border:"1px solid var(--bd)"}} />
+                          <img src={cardPhoto(ph.url)} data-full={ph.url} onError={photoFallback} alt={ph.name} loading="lazy" decoding="async" style={{width:60,height:84,objectFit:"cover",objectPosition:"center "+PHOTO_POS+"%",borderRadius:6,border:"1px solid var(--bd)"}} />
                           <button onClick={function(){handlePhotoDelete(ph);}}
                             style={{position:"absolute",top:-4,right:-4,width:18,height:18,borderRadius:"50%",background:"#EF5350",border:"none",cursor:"pointer",fontSize:12,color:"#fff",fontWeight:900,lineHeight:"18px",textAlign:"center",padding:0}}>{"×"}</button>
                         </div>
@@ -7155,7 +7184,10 @@ function LineupPage(p) {
        이 함수는 렌더 도중에도 불리므로, 곧바로 값을 알더라도 await 로 한 틱 물러나
        렌더가 끝난 뒤에 상태를 바꾼다.
        담는 모양은 전역 캐시와 같다 — { 팀: [url…] }, 팀 무관은 '' 키.
-       폴백 경로(listPlayerPhotos)도 같은 모양으로 돌려준다. */
+       폴백 경로(listPlayerPhotos)도 같은 모양으로 돌려준다.
+       매니페스트를 아직 받는 중이면 끝날 때까지 기다린다 — 라인업이 먼저 그려지면 선수마다
+       버킷 전체 목록(853장 · 한 번에 압축 84KB, 캐시 안 됨)을 따로 받던 경쟁을 막는다 (2026-12-07). */
+    if (!PHOTO_MANIFEST_LOADED && supabase) { try { await startPhotoManifest(); } catch (e) { /* 실패면 아래 폴백 */ } }
     var byTeam = PHOTO_MANIFEST_LOADED
       ? await Promise.resolve(PHOTO_CACHE[name] || {})
       : (await listPlayerPhotos(name)) || {};
@@ -7450,7 +7482,7 @@ function LineupPage(p) {
       tierOf: showTier ? function (t) { var x = rankTierOf(t, rows); return x.row ? x.row.n : rows[rows.length - 1].n + " 밖"; } : null });
   };
   /* 사진은 야구장 카드와 같은 전체 목록에서 — 표가 쓰는 getPhotos 는 선수마다 따로 채워져서, 막 연 직후에는 일부 선수 사진이 빌 수 있다 (12-01 배포 뒤 폰에서 확인) */
-  var bulbPhoto = function (pl) { return pickedPhoto(pl) || getPhotoUrl(pl.name, pl.team); };
+  var bulbPhoto = function (pl) { return cardPhoto(pickedPhoto(pl) || getPhotoUrl(pl.name, pl.team)); };
   var bulbBtn = function (tight) {   /* tight — 폰에서 베스트 라인업 적용 중이면 아이콘만 */
     if (!bulbOn()) return null;
     var ok = !peakOn && lineupSlots.some(function (s) { return !!byId(lm[s]); });
@@ -7785,7 +7817,7 @@ function LineupPage(p) {
                   return (
                     <div key={i} onClick={function(){updatePl(pl.id,"photoUrl",isCur?"":url);}}
                       style={{cursor:"pointer",borderRadius:5,border:"2px solid "+(isCur?"var(--acc)":"transparent"),overflow:"hidden",opacity:isCur?1:0.6,transition:"all 0.15s"}}>
-                      <img src={url} alt="" style={{width:40,height:56,objectFit:"cover",objectPosition:"center "+pos,display:"block"}} />
+                      <img src={cardPhoto(url)} data-full={url} onError={photoFallback} alt="" loading="lazy" decoding="async" style={{width:40,height:56,objectFit:"cover",objectPosition:"center "+pos,display:"block"}} />
                     </div>
                   );
                 })}
@@ -7947,7 +7979,7 @@ function LineupPage(p) {
                   return (
                     <div key={i} onClick={function(){updatePl(pl.id,"photoUrl",isCur?"":url);}}
                       style={{cursor:"pointer",borderRadius:5,border:"2px solid "+(isCur?"var(--acc)":"transparent"),overflow:"hidden",opacity:isCur?1:0.6,transition:"all 0.15s"}}>
-                      <img src={url} alt="" style={{width:40,height:56,objectFit:"cover",objectPosition:"center "+pos,display:"block"}} />
+                      <img src={cardPhoto(url)} data-full={url} onError={photoFallback} alt="" loading="lazy" decoding="async" style={{width:40,height:56,objectFit:"cover",objectPosition:"center "+pos,display:"block"}} />
                     </div>
                   );
                 })}
@@ -10437,7 +10469,7 @@ function LabHub(p) {
   React.useEffect(function () { if (sub === "player" && p.labNew && p.onLabSeen) p.onLabSeen(); }, [sub]);
   var tools = React.useMemo(function () {
     return { dex: dexAll, dexVer: function () { return SEED_PLAYERS.length + ":" + (SEED_PLAYERS[0] && SEED_PLAYERS[0].id); }, score: plabScore, ctx: plabCtx, usable: plabUsable,
-      photo: getPhotoUrl, ctColor: CARD_COLORS, teams: KBO_TEAMS, teamKey: teamKey, canon: canonCardId, in100: { id: IN100_LATEST, season: IN100_SEASON }, parts: plabParts };
+      photo: function (n, t) { return cardPhoto(getPhotoUrl(n, t)); }, ctColor: CARD_COLORS, teams: KBO_TEAMS, teamKey: teamKey, canon: canonCardId, in100: { id: IN100_LATEST, season: IN100_SEASON }, parts: plabParts };
   }, []);
   var tabs = (<div style={{ display: "flex", gap: 6, padding: mob ? "10px 10px 0" : "14px 16px 0", maxWidth: mob ? 1180 : 1360, margin: "0 auto", boxSizing: "border-box" }}>
     {[["deck", "🏟 덱 연구소", "도감 카드로 덱을 짜 보는 실험실"], ["player", "🧑‍🔬 선수 연구소", "상황별 카드 순위 — 키운 정도 · 팀 · 연도덱을 바꿔 가며 포지션마다 줄 세우기"]].map(function (t) {
@@ -11038,7 +11070,7 @@ function LabPage(p) {
                   border: "none", borderBottom: "1px solid var(--bd)", cursor: wn && wn.block ? "not-allowed" : "pointer", textAlign: "left", opacity: wn && wn.block ? 0.55 : 1 }}>
                 <div style={{ width: 34, height: 46, flexShrink: 0, borderRadius: 5, overflow: "hidden", border: "1.5px solid " + (CARD_COLORS[sp.cardType] || "var(--bd)"), background: "rgba(0,0,0,0.25)",
                   display: "flex", alignItems: "center", justifyContent: "center" }}>
-                  {getPhotoUrl(sp.name, sp.team) ? (<img src={getPhotoUrl(sp.name, sp.team)} alt="" loading="lazy" style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition: "center " + PHOTO_POS + "%" }} />)
+                  {getPhotoUrl(sp.name, sp.team) ? (<img src={cardPhoto(getPhotoUrl(sp.name, sp.team))} data-full={getPhotoUrl(sp.name, sp.team)} onError={photoFallback} alt="" loading="lazy" decoding="async" style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition: "center " + PHOTO_POS + "%" }} />)
                     : (<span style={{ fontSize: 14, opacity: 0.4 }}>{"⚾"}</span>)}
                 </div>
                 <div style={{ flex: 1, minWidth: 0 }}>
@@ -15440,13 +15472,7 @@ export default function App(){
      공개 버킷의 파일이라 로그인 여부와 무관하게 읽히고, 그래서 게스트에게도 똑같이 보인다. */
   useEffect(function(){
     if(!supabase) return;
-    (async function(){
-      try {
-        var m = await loadPhotoManifest();
-        if(!applyPhotoManifest(m)) console.warn("[photo] 매니페스트 없음 — 선수별 조회로 동작합니다.");
-      } catch(e) { console.warn("[photo] 매니페스트 로드 실패:", e && e.message); }
-      setPhotoReady(function(n){ return n + 1; });
-    })();
+    startPhotoManifest().then(function(){ setPhotoReady(function(n){ return n + 1; }); });
   },[]);
 
   /* ── Supabase auth 리스너 ── */
