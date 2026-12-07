@@ -147,20 +147,25 @@ export async function purgeOldShots() {
   return old.length;
 }
 
-/* ── 알림 (계정 단추 빨간 점) — 실패해도 0 으로. 메뉴가 깨지면 안 된다 ───── */
+/* ── 알림 (계정 단추 빨간 점) — 실패해도 0 으로. 메뉴가 깨지면 안 된다 ─────
+   busy : 맡겨 둔 최신화가 아직 오는 중(요청 · 작업 중) — 앱은 이것이나 pending(심사 중)이 있을 때만 메뉴를 옮길 때 다시 묻는다
+   ok   : 이번에 끝까지 물었다 (못 물었으면 앱이 다음에 다시 묻는다) */
 export async function loadAlerts(isAdmin) {
-  var out = { arrived: 0, review: 0, queue: 0, verified: false, pending: false };
+  var out = { arrived: 0, review: 0, queue: 0, verified: false, pending: false, busy: false, ok: false };
   if (!supabase) return out;
   try { await myId(); } catch (e) { return out; }
   var count = async function (q) { var r = await q; if (r.error) throw fail(r.error); return r.count || 0; };
   try {
     var me = await myId();
     var r = await Promise.all([
-      count(sb().from('deck_refresh').select('id', { count: 'exact', head: true }).eq('user_id', me).eq('status', 'arrived')),
+      /* 도착한 덱 수와 '오는 중'을 한 번에 — 예전엔 도착 수만 세었다(요청 수는 그대로 1번) */
+      rows(sb().from('deck_refresh').select('status').eq('user_id', me).in('status', ['requested', 'working', 'arrived']).limit(50)),
       rows(sb().from('game_accounts').select('user_id').eq('user_id', me)),
       count(sb().from('game_verify_requests').select('id', { count: 'exact', head: true }).eq('user_id', me).eq('status', 'pending'))
     ]);
-    out.arrived = r[0]; out.verified = r[1].length > 0; out.pending = r[2] > 0;
+    out.arrived = r[0].filter(function (x) { return x && x.status === 'arrived'; }).length;
+    out.busy = r[0].some(function (x) { return x && (x.status === 'requested' || x.status === 'working'); });
+    out.verified = r[1].length > 0; out.pending = r[2] > 0;
     if (isAdmin) {
       var a = await Promise.all([
         count(sb().from('game_verify_requests').select('id', { count: 'exact', head: true }).eq('status', 'pending')),
@@ -168,6 +173,7 @@ export async function loadAlerts(isAdmin) {
       ]);
       out.review = a[0]; out.queue = a[1];
     }
+    out.ok = true;
   } catch (e) { /* 표가 아직 없으면(SQL 실행 전) 조용히 0 */ }
   return out;
 }

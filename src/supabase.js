@@ -42,6 +42,21 @@ export async function getProfile(userId) {
   return r.data[0];
 }
 
+/* 관리자 여부만 — { ok: 믿을 만한 대답인가, admin }. 앱은 ok 일 때만 대답을 기억한다 (App 의 adminOf).
+   getProfile 의 null 은 "못 읽음"과 "줄 없음"이 섞여 있어 기억해도 되는지 알 수 없었다.
+   그 계정의 토큰을 직접 붙여 읽는다 — 토큰 갱신이 잠깐 막힌 사이 anon 으로 읽으면 RLS 가 내 줄을 가려 "줄 없음"이 오고,
+   그것을 기억하면 운영자 계정이 하루 동안 관리자 메뉴를 못 본다 (sessionTokenFor 설명). 줄이 없으면 ok:false(관리자 아님 · 기억 안 함) */
+export async function loadAdminFlag(userId) {
+  if (!supabase || !isAccountId(userId)) return { ok: false, admin: false };
+  try {
+    var token = await sessionTokenFor(userId);
+    if (!token) return { ok: false, admin: false };
+    var r = await supabase.from('profiles').select('is_admin').eq('id', userId).setHeader('Authorization', 'Bearer ' + token);
+    if (r.error || !Array.isArray(r.data) || !r.data.length) return { ok: false, admin: false };
+    return { ok: true, admin: !!r.data[0].is_admin };
+  } catch (e) { return { ok: false, admin: false }; }
+}
+
 /* ============ User Data (per-user) ============ */
 /* 읽기 실패와 "아직 저장한 적 없음" 을 구분한다.
 
@@ -78,6 +93,9 @@ async function sessionTokenFor(userId) {
    돌려주는 것: { state: sd_state 또는 null, stamp: updated_at 또는 null, exists: 줄이 있는가 } */
 export async function loadUserRow(userId) {
   if (!supabase || !userId) return { state: null, stamp: null, exists: false };
+  /* 게스트 id("guest_1759…")로는 줄이 있을 수 없다 — 서버에 물으면 늘 22P02(아래)라 "없음"이 온다.
+     묻지 않고 같은 답을 돌려준다 (게스트가 열 때마다 나가던 헛 요청 1번, 2026-12-07 로그 양 줄이기) */
+  if (!isAccountId(userId)) return { state: null, stamp: null, exists: false };
   var q = supabase.from('user_settings').select('sd_state,updated_at')
     .eq('user_id', userId).eq('key', 'settings');
   if (isAccountId(userId)) {
@@ -191,6 +209,98 @@ var CACHE_TTL = 10 * 60 * 1000; /* 10분 */
 /* 어떤 컬럼 조합이 되는지 기억한다 (매번 실패 재시도하지 않도록) */
 var _globalPlayersColTier = 0;
 
+/* 필요한 컬럼만 선택 (select * 대신) */
+var BASE_COLS = 'id,name,cardType,year,team,role,position,subPosition,hand,stars,power,accuracy,eye,patience,running,defense,speed,change,stuff,control,stamina,impactType,liveType,setScore';
+/* 선수 카드에 귀속되는 값이라 도감(DB)에 있어야 하는 항목.
+   DB 마다 있는 컬럼이 달라서 넓은 것부터 차례로 시도하고, 되는 조합을 기억한다.
+   한 묶음으로 처리하면 whiteZone 이 없다는 이유로 launchAngle 까지 버려진다. */
+var COL_TIERS = [
+  BASE_COLS + ',launchAngle,whiteZone,coldZone',
+  BASE_COLS + ',launchAngle',
+  BASE_COLS,
+];
+
+/* ── 브라우저 보관함 (IndexedDB) ──
+   도감(6천여 장)은 열 때마다 1,000줄씩 7번 나눠 받았다. 잘 바뀌지 않으니 이 브라우저에 두고,
+   서버의 도감이 바뀌었을 때만 다시 받는다 (2026-12-07 Supabase 로그 양 줄이기 — 요청 하나가 로그 한 줄).
+   localStorage(약 5MB)는 덱 · 설정이 쓰고 있어 도감(약 2MB)을 넣으면 넘칠 수 있어 IndexedDB 에 둔다.
+   못 쓰는 브라우저(사생활 보호 창 · 저장소 막힘)나 대답이 없는 브라우저면 null — 예전처럼 서버에서 받는다. */
+var KV_DB = 'deck-manager-cache', KV_STORE = 'kv';
+var _kvDb = null;
+function kvOpen() {
+  if (_kvDb) return _kvDb;
+  _kvDb = new Promise(function (resolve) {
+    var done = false;
+    var fin = function (db) { if (!done) { done = true; resolve(db); } };
+    setTimeout(function () { fin(null); }, 2500);
+    try {
+      if (typeof indexedDB === 'undefined' || !indexedDB) { fin(null); return; }
+      var rq = indexedDB.open(KV_DB, 1);
+      rq.onupgradeneeded = function () { try { rq.result.createObjectStore(KV_STORE); } catch (e) { /* 이미 있음 */ } };
+      rq.onsuccess = function () {
+        var db = rq.result;
+        db.onversionchange = function () { try { db.close(); } catch (e) { /* 무시 */ } _kvDb = null; };
+        fin(db);
+      };
+      rq.onerror = function () { fin(null); };
+      rq.onblocked = function () { fin(null); };
+    } catch (e) { fin(null); }
+  });
+  return _kvDb;
+}
+function kvRun(mode, work, fallback, ms) {
+  return kvOpen().then(function (db) {
+    if (!db) return fallback;
+    return new Promise(function (resolve) {
+      var done = false;
+      var fin = function (v) { if (!done) { done = true; resolve(v); } };
+      setTimeout(function () { fin(fallback); }, ms);
+      try {
+        var tx = db.transaction(KV_STORE, mode);
+        work(tx.objectStore(KV_STORE), fin, tx);
+        tx.onerror = function () { fin(fallback); };
+        tx.onabort = function () { fin(fallback); };
+      } catch (e) { fin(fallback); }
+    });
+  }, function () { return fallback; });
+}
+function kvGet(key) {
+  return kvRun('readonly', function (st, fin) {
+    var rq = st.get(key);
+    rq.onsuccess = function () { fin(rq.result === undefined ? null : rq.result); };
+  }, null, 2500);
+}
+function kvSet(key, val) {
+  return kvRun('readwrite', function (st, fin, tx) {
+    st.put(val, key);
+    tx.oncomplete = function () { fin(true); };
+  }, false, 8000);
+}
+function kvDel(key) {
+  return kvRun('readwrite', function (st, fin, tx) {
+    st.delete(key);
+    tx.oncomplete = function () { fin(true); };
+  }, false, 2500);
+}
+
+/* 도감 사본의 열쇠 · 모양 번호 — 저장 모양을 바꾸면 DEX_FMT 를 올린다 (옛 사본은 버려진다) */
+var DEX_KEY = 'global_players';
+var DEX_FMT = 1;
+/* 서버와 같아 보여도 이보다 오래된 사본은 한 번 새로 받는다 — 버전 표시(updatedAt)를 안 바꾼 수정(대시보드 SQL 등)을 놓쳐도 사흘 안에는 맞춰진다 */
+var DEX_MAX_AGE = 3 * 24 * 3600 * 1000;
+
+/* 서버 도감의 버전 = 줄 수 + 가장 최근 updatedAt. 1줄짜리 요청 한 번(줄 수는 응답 머리의 Content-Range)으로 안다.
+   새 카드 · 지운 카드는 줄 수로, 고친 카드는 updatedAt 으로 잡는다 — 도감 도구(data/…)와 관리자 화면(saveGlobalPlayer[s])이
+   카드를 고칠 때 updatedAt 을 새로 쓴다. 못 알아내면 null (그때는 사본을 쓰지 않고 예전처럼 다 받는다) */
+async function globalPlayersStamp() {
+  try {
+    var r = await supabase.from('global_players').select('updatedAt', { count: 'exact' })
+      .order('updatedAt', { ascending: false, nullsFirst: false }).limit(1);
+    if (r.error || typeof r.count !== 'number') return null;
+    return r.count + '|' + ((r.data && r.data[0] && r.data[0].updatedAt) || '');
+  } catch (e) { return null; }
+}
+
 export async function loadGlobalPlayers() {
   if (!supabase) return [];
   /* 캐시 유효하면 재사용 */
@@ -198,16 +308,19 @@ export async function loadGlobalPlayers() {
   if (_globalPlayersCache && (now - _globalPlayersCacheTime) < CACHE_TTL) {
     return _globalPlayersCache;
   }
-  /* 필요한 컬럼만 선택 (select * 대신) */
-  var BASE_COLS = 'id,name,cardType,year,team,role,position,subPosition,hand,stars,power,accuracy,eye,patience,running,defense,speed,change,stuff,control,stamina,impactType,liveType,setScore';
-  /* 선수 카드에 귀속되는 값이라 도감(DB)에 있어야 하는 항목.
-     DB 마다 있는 컬럼이 달라서 넓은 것부터 차례로 시도하고, 되는 조합을 기억한다.
-     한 묶음으로 처리하면 whiteZone 이 없다는 이유로 launchAngle 까지 버려진다. */
-  var COL_TIERS = [
-    BASE_COLS + ',launchAngle,whiteZone,coldZone',
-    BASE_COLS + ',launchAngle',
-    BASE_COLS,
-  ];
+  /* 브라우저에 둔 사본이 서버 도감과 같은 버전이면 그것을 쓴다 — 버전 확인 1번(예전: 7쪽 나눠 받기 7번).
+     버전을 못 알아내거나 · 사본이 없거나 · 다르거나 · 오래됐으면 아래에서 예전처럼 다 받는다 */
+  var colsSig = COL_TIERS.join('#');
+  var keptP = kvGet(DEX_KEY);
+  var stamp = await globalPlayersStamp();
+  var kept = await keptP;
+  if (stamp && kept && kept.f === DEX_FMT && kept.cols === colsSig && kept.stamp === stamp && Array.isArray(kept.rows)
+      && kept.rows.length === Number(stamp.split('|')[0]) && now - (kept.at || 0) < DEX_MAX_AGE && now >= (kept.at || 0)) {
+    _globalPlayersColTier = kept.tier || 0;
+    _globalPlayersCache = kept.rows;
+    _globalPlayersCacheTime = Date.now();
+    return kept.rows;
+  }
   var tier = _globalPlayersColTier;
   var allData = [];
   var pageSize = 1000;
@@ -240,6 +353,12 @@ export async function loadGlobalPlayers() {
 
   _globalPlayersCache = allData;
   _globalPlayersCacheTime = Date.now();
+  /* 다음에 열 때 쓰도록 이 브라우저에 둔다 — 받기 전에 알아낸 버전을 붙인다(받는 사이 서버가 바뀌었으면 다음 확인에서 다시 받는다).
+     기다리지 않는다 — 못 넣어도 다음에 다시 받을 뿐이다. 6천여 장을 복사하는 일이라 첫 화면을 그리는 동안은 피해 조금 뒤에 */
+  if (stamp && allData.length) {
+    var entry = { f: DEX_FMT, cols: colsSig, tier: _globalPlayersColTier, stamp: stamp, at: Date.now(), rows: allData };
+    setTimeout(function () { kvSet(DEX_KEY, entry); }, 1500);
+  }
   return allData;
 }
 
@@ -247,6 +366,7 @@ export function clearGlobalPlayersCache() {
   _globalPlayersCache = null;
   _globalPlayersCacheTime = 0;
   _globalPlayersColTier = 0;
+  kvDel(DEX_KEY);
 }
 
 /* 아직 DB 에 없을 수 있는 컬럼. 저장이 이것 때문에 실패하면 빼고 한 번 더 시도한다.
@@ -258,8 +378,19 @@ function stripOptional(p) {
   return c;
 }
 
+/* 고친 카드에 updatedAt 을 새로 쓴다 — 브라우저에 둔 도감 사본이 "서버가 바뀌었다"를 알아채는 표시다 (globalPlayersStamp).
+   안 바뀐 카드는 손대지 않는다(그 카드가 언제 마지막으로 바뀌었는지가 그대로 남게) */
+function touchPlayer(p) { return Object.assign({}, p, { updatedAt: new Date().toISOString() }); }
+/* 불러 둔 도감과 견줘 바뀐 카드인가 — 불러 둔 칸만 본다(앱이 안 읽는 칸은 사본과 무관). 처음 보는 카드면 true */
+function playerChanged(p, old) {
+  if (!old) return true;
+  var same = function (a, b) { return JSON.stringify(a === undefined ? null : a) === JSON.stringify(b === undefined ? null : b); };
+  return Object.keys(old).some(function (k) { return k !== 'updatedAt' && k in p && !same(p[k], old[k]); });
+}
+
 export async function saveGlobalPlayer(player) {
   if (!supabase) return false;
+  player = touchPlayer(player);
   var r = await supabase.from('global_players').upsert(player, { onConflict: 'id' });
   if (r.error) {
     console.warn('[global_players] 저장 실패 — 선택 컬럼을 빼고 재시도합니다.', r.error.message);
@@ -298,11 +429,23 @@ function dedupeByConflictKey(players) {
 export async function saveGlobalPlayers(players) {
   if (!supabase || !players || !players.length) return false;
   var rows = dedupeByConflictKey(players);
-  var r = await supabase.from('global_players').upsert(rows, { onConflict: CONFLICT_KEY });
-  if (r.error) {
-    console.warn('[global_players] 일괄 저장 실패 — 선택 컬럼을 빼고 재시도합니다.', r.error.message);
-    r = await supabase.from('global_players').upsert(rows.map(stripOptional), { onConflict: CONFLICT_KEY });
-  }
+  /* 바뀐 카드(+ 새 카드)에만 updatedAt 을 새로 쓴다. 두 묶음으로 나눠 보낸다 —
+     한 요청 안에서 어떤 줄에만 updatedAt 이 있으면 supabase-js 가 나머지 줄의 updatedAt 을 NULL 로 채워 보낸다 */
+  var old = {};
+  (_globalPlayersCache || []).forEach(function (x) { if (x && x.id) old[x.id] = x; });
+  var touched = [], kept = [];
+  rows.forEach(function (p) { if (p && p.id && !playerChanged(p, old[p.id])) kept.push(p); else touched.push(touchPlayer(p)); });
+  var send = async function (part) {
+    if (!part.length) return { error: null };
+    var r = await supabase.from('global_players').upsert(part, { onConflict: CONFLICT_KEY });
+    if (r.error) {
+      console.warn('[global_players] 일괄 저장 실패 — 선택 컬럼을 빼고 재시도합니다.', r.error.message);
+      r = await supabase.from('global_players').upsert(part.map(stripOptional), { onConflict: CONFLICT_KEY });
+    }
+    return r;
+  };
+  var r = await send(touched);
+  if (!r.error) r = await send(kept);
   if (r.error) {
     lastPlayerSaveError = r.error.message || String(r.error);
     console.error('[global_players] 일괄 저장 최종 실패:', r.error);

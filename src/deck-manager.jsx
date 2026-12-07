@@ -63,6 +63,7 @@ var signInWithGoogle = _SB.signInWithGoogle || function(){ return Promise.resolv
 var signOut = _SB.signOut || function(){ return Promise.resolve(); };
 var getSession = _SB.getSession || function(){ return Promise.resolve(null); };
 var getProfile = _SB.getProfile || function(){ return Promise.resolve(null); };
+var loadAdminFlag = _SB.loadAdminFlag || function(){ return Promise.resolve({ ok: false, admin: false }); };
 var loadUserData = _SB.loadUserData || function(){ return Promise.resolve(null); };
 /* 줄 읽기·쓰기 — 저장 시각을 함께 주고받아 "읽은 뒤로 바뀌지 않았을 때만" 쓴다 (supabase.js) */
 var loadUserRow = _SB.loadUserRow || function(){ return Promise.resolve({ state: null, stamp: null, exists: false }); };
@@ -2021,6 +2022,10 @@ function useData(userId, sdState, setSdState, curDeckId, curDeckEntry){
                    그 답은 유저가 누른 것이 아니라 브라우저가 창을 닫으며 돌려준 것이다 — 못 올린 변경으로 되돌려 두고 돌아오면 다시 묻는다 */
   var declinedRef=React.useRef(null); if(!declinedRef.current) declinedRef.current=[];
   var genRef=React.useRef(0);
+  /* primeRef : 앱을 열 때 덱 목록(App)이 읽은 서버 줄 — 곧바로 이어지는 첫 덱 읽기가 같은 줄을 또 받지 않고 한 번만 다시 쓴다
+                (2026-12-07 Supabase 로그 양 줄이기). 목록을 읽기 시작할 때의 genRef 를 같이 적어 두고, 그 사이 이 탭의 저장이
+                끝났거나(번호가 바뀜) · 계정이 바뀌었거나 · 5초가 지났으면 쓰지 않고 예전처럼 새로 읽는다. 저장은 이것과 무관하게 늘 서버를 다시 읽는다 (commit) */
+  var primeRef=React.useRef(null);
   /* 계정이 바뀌면 앞 계정의 것을 전부 버린다 — 들고 있으면 새 계정의 줄에 앞 계정의 내용이 얹힌다 */
   var cacheUidRef=React.useRef(userId);
   if(cacheUidRef.current!==userId){
@@ -2469,7 +2474,11 @@ function useData(userId, sdState, setSdState, curDeckId, curDeckEntry){
     /* 못 올린 변경이 남아 있으면 먼저 올린다 — 올리기 전에 읽으면 그 변경이 빠진 내용이 온다 */
     if (hasPending()) await commit(uid, true);
     var all = null;
-    for (var tries = 0; tries < 3; tries++) {
+    /* 덱 목록이 방금 읽은 줄이 있으면 그것을 (한 번만) — 위의 primeRef 설명 */
+    var pr = primeRef.current; primeRef.current = null;
+    if (pr && pr.uid === uid && pr.gen === genRef.current && Date.now() - pr.at >= 0 && Date.now() - pr.at < 5000) {
+      all = pr.row ? JSON.parse(JSON.stringify(pr.row)) : null;   /* 목록 쪽과 같은 물건을 나눠 쓰지 않게 사본으로 */
+    } else for (var tries = 0; tries < 3; tries++) {
       var gen = genRef.current;
       all = await loadUserData(uid);
       if (genRef.current === gen) break;   /* 읽는 사이에 다른 저장이 끝났으면 그 전의 줄일 수 있다 — 다시 읽는다 */
@@ -2732,7 +2741,9 @@ function useData(userId, sdState, setSdState, curDeckId, curDeckEntry){
     }
   },[]);
 
-  return{players:players,lineupMap:lineupMap,skills:skills,potmList:potmList,customDex:customDex,saveCustomDex:saveCustomDex,labSaves:labSaves,saveLab:saveLab,rankRecs:rankRecs,saveRankRec:saveRankRec,loading:loading,loadError:loadError,setLoadError:setLoadError,deckReady:deckReady,savePlayers:saveP,saveLineupMap:saveLM,saveSkills:saveSK,saveSdState:saveSdState,savePotmList:savePotmList,listOp:listOp,hasUnsaved:hasUnsaved,flushNow:flushNow,flushRef:flushRef,cancelSdRef:cancelSdRef};
+  return{players:players,lineupMap:lineupMap,skills:skills,potmList:potmList,customDex:customDex,saveCustomDex:saveCustomDex,labSaves:labSaves,saveLab:saveLab,rankRecs:rankRecs,saveRankRec:saveRankRec,loading:loading,loadError:loadError,setLoadError:setLoadError,deckReady:deckReady,savePlayers:saveP,saveLineupMap:saveLM,saveSkills:saveSK,saveSdState:saveSdState,savePotmList:savePotmList,listOp:listOp,hasUnsaved:hasUnsaved,flushNow:flushNow,flushRef:flushRef,cancelSdRef:cancelSdRef,
+    /* 덱 목록이 읽은 줄을 첫 덱 읽기에 넘긴다 (primeRef) — gen 은 읽기 시작 전에 genNow() 로 받아 둔 값 */
+    genNow:function(){return genRef.current;},primeRow:function(uid,row,gen){primeRef.current={uid:uid,row:row,gen:gen,at:Date.now()};}};
 }
 
 /* ── 전력공유 ─────────────────────────────────────────────────
@@ -15240,14 +15251,15 @@ export default function App(){
   var clubDotN=clubAlerts?(clubAlerts.join||0)+(clubAlerts.review||0):0;
   var clubDotTitle=clubAlerts?[clubAlerts.join?"가입 신청 "+clubAlerts.join+"명":"",clubAlerts.review?"인증 심사 · 신고 "+clubAlerts.review+"건":""].filter(Boolean).join(" · "):"";
   /* 고객센터 빨간 점 — 운영자는 아직 '접수' 상태인 건의 · 오류, 글쓴이는 고객센터를 마지막으로 본 뒤 내 글에 달린 답변.
-     클럽 점과 같은 방식: 앱을 열 때 · 메뉴를 옮길 때(15초 안에는 다시 안 물음) · 운영자는 화면이 보일 때 3분마다 */
+     클럽 점과 같은 방식: 앱을 열 때 · 메뉴를 옮길 때(15초 안에는 다시 안 물음) · 운영자는 화면이 보일 때 3분마다.
+     운영자가 아니면 메뉴를 옮길 때 5분에 한 번만 다시 묻는다 — 답변은 드물고 급하지 않다 (2026-12-07 로그 양 줄이기) */
   var _bal=useState(null);var boardAlerts=_bal[0];var setBoardAlerts=_bal[1];
   var bAlertRef=React.useRef({seq:0,at:0});
   var boardSeenKey="fb-seen-"+(userId||"");
   var refreshBoardAlerts=React.useCallback(function(force){
     if(!isGoogle)return;
     var r=bAlertRef.current;
-    if(force!==true&&Date.now()-r.at<15000)return;
+    if(force!==true&&Date.now()-r.at<(isAdmin?15000:300000))return;
     r.at=Date.now();var my=++r.seq;
     var seenAt=0;try{seenAt=Number(localStorage.getItem(boardSeenKey)||0);}catch(e){}
     loadBoardAlerts(isAdmin,seenAt).then(function(a){ if(my===bAlertRef.current.seq)setBoardAlerts(a); }).catch(function(){});
@@ -15280,22 +15292,43 @@ export default function App(){
   var verifyMadeGet=function(id){ if(verifyMadeRef.current[id])return verifyMadeRef.current[id]; try{ var s=JSON.parse(localStorage.getItem("verify-made")||"{}"); return (s&&s[id])||null; }catch(e){ return null; } };
   var verifyMadeSet=function(id,deckId){ if(deckId)verifyMadeRef.current[id]=deckId; else delete verifyMadeRef.current[id];
     try{ var s=JSON.parse(localStorage.getItem("verify-made")||"{}")||{}; if(deckId)s[id]=deckId; else delete s[id]; localStorage.setItem("verify-made",JSON.stringify(s)); }catch(e){} };
-  var vAlertRef=React.useRef({seq:0,at:0});
+  /* 메뉴를 옮길 때(force 가 아닐 때) 다시 묻는 것은 기다리는 일이 있는 계정만 — 인증 심사 중이거나 · 최신화를 맡겨 둔(요청 · 작업 중) 계정,
+     관리자, 지난번에 묻지 못한 경우. 덱 도착 · 인증 승인은 내가 맡긴 일이 있어야만 생기고, 맡기는 순간(창을 닫을 때)에는 force 로 다시 묻는다.
+     예전에는 모든 계정이 메뉴를 옮길 때마다 3번씩 물었다 (2026-12-07 로그 양 줄이기) */
+  var vAlertRef=React.useRef({seq:0,at:0,last:null});
   var refreshVerifyAlerts=React.useCallback(function(force){
     if(!isGoogle)return;
     var r=vAlertRef.current;
-    if(force!==true&&Date.now()-r.at<15000)return;
+    if(force!==true){
+      if(Date.now()-r.at<15000)return;
+      var l=r.last;
+      if(!isAdmin&&l&&l.ok&&!l.pending&&!l.busy)return;
+    }
     r.at=Date.now();var my=++r.seq;
-    verifyLoadAlerts(isAdmin).then(function(a){ if(my===vAlertRef.current.seq)setVerifyAlerts(a); }).catch(function(){});
+    verifyLoadAlerts(isAdmin).then(function(a){ if(my===vAlertRef.current.seq){ vAlertRef.current.last=a; setVerifyAlerts(a); } }).catch(function(){});
   },[isGoogle,isAdmin,userId]);
-  useEffect(function(){ if(!isGoogle){vAlertRef.current.seq++;setVerifyAlerts(null);setVerifyOpen(false);return;} refreshVerifyAlerts(true); },[isGoogle,isAdmin,userId]);
+  useEffect(function(){ vAlertRef.current.last=null; if(!isGoogle){vAlertRef.current.seq++;setVerifyAlerts(null);setVerifyOpen(false);return;} refreshVerifyAlerts(true); },[isGoogle,isAdmin,userId]);
   useEffect(function(){ refreshVerifyAlerts(); },[tab]);
   /* 🔒 새 스킬표 열람 권한 — 구글 로그인일 때만 묻는다(가벼운 RPC · 실패하면 권한 없음으로).
-     데이터센터에 들어갈 때마다 다시 물어, 관리자가 새로 열어 준 권한도 새로 고침 없이 보이게 */
+     데이터센터에 들어갈 때 다시 물어, 관리자가 새로 열어 준 권한도 새로 고침 없이 보이게 (1분 안에 다시 들어오면 묻지 않음).
+     표는 데이터센터에만 있어 앱을 열 때는 묻지 않는다 — 대신 지난번 답을 이 브라우저에 두고 들어가자마자 그것으로 보여 준 뒤 다시 묻는다
+     (예전: 열 때마다 1번 + 들어갈 때마다 1번, 2026-12-07 로그 양 줄이기) */
   var _skp=useState(null);var skpAcc=_skp[0];var setSkpAcc=_skp[1];
-  var skpSeq=React.useRef(0);
-  var refreshSkp=function(){ var my=++skpSeq.current; if(!isGoogle){setSkpAcc(null);return;} skpAccess().then(function(a){ if(my===skpSeq.current)setSkpAcc(a&&a.ok?a:null); }); };
-  useEffect(function(){ refreshSkp(); },[isGoogle,userId,isAdmin]);
+  var skpSeq=React.useRef(0);var skpAtRef=React.useRef(0);
+  var skpKey="skp-acc-"+(userId||"");
+  var refreshSkp=function(force){
+    if(!isGoogle){++skpSeq.current;setSkpAcc(null);return;}
+    if(force!==true&&Date.now()-skpAtRef.current<60000)return;
+    var my=++skpSeq.current;skpAtRef.current=Date.now();
+    skpAccess().then(function(a){ if(my!==skpSeq.current)return; var ok=a&&a.ok?a:null; setSkpAcc(ok);
+      try{ if(ok)localStorage.setItem(skpKey,JSON.stringify(ok)); else localStorage.removeItem(skpKey); }catch(e){} });
+  };
+  useEffect(function(){
+    ++skpSeq.current;skpAtRef.current=0;
+    var kept=null; if(isGoogle){ try{ kept=JSON.parse(localStorage.getItem(skpKey)||"null"); }catch(e){} }
+    setSkpAcc(kept&&kept.ok?kept:null);
+    if(tab==="datacenter")refreshSkp(true);
+  },[isGoogle,userId,isAdmin]);
   useEffect(function(){ if(tab==="datacenter")refreshSkp(); },[tab]);
   var openVerify=function(toArrived){ setVerifyToArrived(!!toArrived); setVerifyOpen(true); };
   var closeVerify=function(){ setVerifyOpen(false); setVerifyToArrived(false); refreshVerifyAlerts(true); };
@@ -15371,8 +15404,10 @@ export default function App(){
       var kiaToGia=function(d){return (d&&d.teamName==="KIA")?Object.assign({},d,{teamName:"기아"}):d;};
       if(account){
         var row;
+        var gen0=store.genNow();   /* 읽기 전 번호 — 이 줄을 첫 덱 읽기에 넘길 때 그 사이 저장이 없었는지 본다 (useData 의 primeRef) */
         try {
           row = await loadUserData(userId);
+          if(!cancelled)store.primeRow(userId,row,gen0);
         } catch (e) {
           /* 서버를 못 읽었다. 여기서 빈 목록으로 내려가면 새 덱을 만들게 되어 있던 덱이 가려진다. 오류로 멈춘다. */
           if(cancelled)return;
@@ -15478,12 +15513,31 @@ export default function App(){
   /* ── Supabase auth 리스너 ── */
   useEffect(function(){
     if(!supabase){setAuthChecked(true);return;}
+    /* 관리자 여부(profiles.is_admin) — 같은 계정이면 이 화면에서 다시 묻지 않는다. supabase 는 화면이 다시 보일 때마다
+       (폰에서 다른 앱에 다녀오면) SIGNED_IN 을 또 보내서 그때마다 profiles 를 읽고 있었다 (2026-12-07 로그 양 줄이기).
+       관리자가 아닌 계정은 이 브라우저에 하루 동안 기억해 열 때도 묻지 않는다 — 관리자 화면 · 데이터는 서버(RLS)가 막으므로
+       옛 값이어도 권한이 생기지는 않는다. 관리자 계정은 열 때마다 묻는다. 못 읽었으면 기억하지 않는다(다음에 다시 묻는다) */
+    var profMemo=null;
+    var adminOf=function(uid){
+      if(profMemo&&profMemo.uid===uid)return profMemo.p;
+      var memo={uid:uid};
+      memo.p=(async function(){
+        var key="dm-notadmin-"+uid;
+        try{ var at=Number(localStorage.getItem(key)||0), age=Date.now()-at; if(at&&age>=0&&age<864e5)return false; }catch(e){}
+        var res=await loadAdminFlag(uid);
+        if(!res.ok){ if(profMemo===memo)profMemo=null; return false; }
+        try{ if(res.admin)localStorage.removeItem(key); else localStorage.setItem(key,String(Date.now())); }catch(e){}
+        return res.admin;
+      })();
+      profMemo=memo;
+      return memo.p;
+    };
     var handleAuth = async function(session) {
       if(session && session.user) {
-        var profile = await getProfile(session.user.id);
+        var isAdm = await adminOf(session.user.id);
         setUser(session.user.user_metadata.name || session.user.email || "User");
         setAuthType("google");
-        setAdmin(profile ? profile.is_admin : false);
+        setAdmin(isAdm);
         setUserId(session.user.id);
         var meta=session.user.user_metadata||{};setGoogleId(meta.provider_id||meta.sub||"");
         setLi(true);
@@ -15493,7 +15547,7 @@ export default function App(){
     getSession().then(function(session){handleAuth(session);});
     var sub = supabase.auth.onAuthStateChange(function(event, session){
       if(event==="SIGNED_IN" && session){handleAuth(session);}
-      if(event==="SIGNED_OUT"){setLi(false);setUser("");setAdmin(false);setGoogleId("");}
+      if(event==="SIGNED_OUT"){profMemo=null;setLi(false);setUser("");setAdmin(false);setGoogleId("");}
     });
     return function(){if(sub && sub.data && sub.data.subscription){sub.data.subscription.unsubscribe();}};
   },[]);

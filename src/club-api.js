@@ -478,7 +478,10 @@ export async function loadAlerts(isAdmin) {
   var me = null;
   try { me = await myId(); } catch (e) { return out; }
   var count = async function (q) { var r = await q; if (r.error) throw fail(r.error); return r.count || 0; };
-  var m = (await rows(sb().from('club_members').select('club_id,role,status').eq('user_id', me)))[0];
+  /* 공개 중인 덱(share_deck_id)도 같이 읽어 autoPublish 의 기억(shareCache)을 채운다 — 앱을 열 때 같은 회원 줄을 두 번 읽던 것을 한 번으로
+     (2026-12-07 로그 양 줄이기). 이미 이 계정 것을 기억하고 있으면 그대로 둔다 */
+  var m = (await rows(sb().from('club_members').select('club_id,role,status,share_deck_id').eq('user_id', me)))[0];
+  if (shareCache.uid !== me) shareCache = { uid: me, deckId: m && m.status === 'active' ? m.share_deck_id : null };
   if (m && m.role === 'leader' && m.status === 'active') {
     out.leader = true;
     out.join = await count(sb().from('club_members').select('user_id', { count: 'exact', head: true })
