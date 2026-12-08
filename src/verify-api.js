@@ -54,7 +54,7 @@ export async function loadMine() {
   var me = await myId();
   var r = await Promise.all([
     rows(sb().from('game_accounts').select('*').eq('user_id', me)),
-    rows(sb().from('game_verify_requests').select('id,nickname,team,status,reason,created_at,reviewed_at').eq('user_id', me)
+    rows(sb().from('game_verify_requests').select('id,nickname,team,status,reason,created_at,reviewed_at,checks').eq('user_id', me)
       .order('created_at', { ascending: false }).limit(1)),
     rows(sb().from('deck_refresh').select(DR_COLS).eq('user_id', me).order('requested_at', { ascending: false }).limit(10))
   ]);
@@ -73,6 +73,11 @@ export async function uploadShot(file) {
 /* checks — 올린 원본의 간단 점검 결과 (shot-check.js). 관리자 심사 카드에 참고로 뜬다 */
 export function submitVerify(nickname, team, path, checks) {
   return rpc('gv_submit', { p_nickname: nickname, p_team: team, p_shot: path, p_checks: checks || null }).then(asRow);
+}
+/* 등수 갱신(재인증, 12-07) — 닉네임 · 구단은 지금 연결 그대로 두고 새 캡처로 심사를 받는다(supabase/ranker_dojo_verify.sql 의 gv_reverify).
+   승인되면 gv_review 가 연결의 prev(인증 등수)를 새 값으로 바꾼다 — 랭커 도장깨기 덱 점수 상한이 이 등수로 정해진다 */
+export function reverifyAccount(path, checks) {
+  return rpc('gv_reverify', { p_shot: path, p_checks: checks || null }).then(asRow);
 }
 export function cancelVerify() { return rpc('gv_cancel'); }
 export function unlinkAccount() { return rpc('gv_unlink'); }
@@ -103,7 +108,7 @@ export function closeRefresh(id, applied, deckId) {
 /* 심사 대기 — 같은 닉네임이 이미 다른 계정에 연결돼 있으면 conflict 로 붙인다 */
 export async function adminPending() {
   var list = await rows(sb().from('game_verify_requests').select('*').eq('status', 'pending').order('created_at', { ascending: true }).limit(100));
-  var accs = list.length ? await rows(sb().from('game_accounts').select('user_id,nickname,team,linked_at')) : [];
+  var accs = list.length ? await rows(sb().from('game_accounts').select('user_id,nickname,team,linked_at,prev')) : [];
   var key = function (s) { return String(s || '').trim().toLowerCase(); };
   return list.map(function (a) {
     var c = accs.filter(function (x) { return key(x.nickname) === key(a.nickname) && x.user_id !== a.user_id; })[0] || null;

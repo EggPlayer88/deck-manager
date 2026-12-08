@@ -3743,3 +3743,67 @@ function plabLabSlot(row, slots) {
   return g[0];
 }
 export { PLAB_TOPS, PLAB_SRP_TOP, PLAB_POT_CAP, plabPotRule, plabSlotOf, plabCtx, plabSet, plabUsable, plabBuild, plabScore, plabParts, plabLabSlot };
+
+/* ⚔️ 랭커 도장깨기 — 지금 덱 → 엔진 입력 덱 (deck-manager.jsx 의 rcDeckSnapshot 사본, 2026-12-05). 카드 줄임말 · 별 기본값도 같이 */
+var SHARE_CT = { "골든글러브": "골글", "시그니처": "시그", "임팩트": "임팩",
+  "국가대표": "국대", "라이브": "라이브", "올스타": "올스타", "시즌": "시즌" };
+function shareCardName(ct) { return SHARE_CT[ct] || ct || ""; }
+var CARD_STARS = {"골든글러브":5,"시그니처":5,"임팩트":4,"국가대표":5};
+function rcDeckSnapshot(players, lm, sdState) {
+  lm = lm || {};
+  var byId = {};
+  (players || []).forEach(function (x) { if (x && x.id && !byId[x.id]) byId[x.id] = x; });
+  var sd = Object.assign({}, sdState || {});
+  var M = {};
+  var pk = function (s) { var id = lm[s]; if (!id || !byId[id]) return null; if (!(id in M)) M[id] = deckPl(mergePl(byId[id]), sd); return M[id]; };
+  var totalSP = computeLineupSetDeck(pk, sd);
+  var o = lineupOpts(sd, totalSP);
+  var cfg = bpcAt(o.bpcIdx), rpS = rpSlotsOf(o.bpcIdx), team = teamKey(sd.teamName);   /* KIA → 기아 (예전 저장 덱 9벌) */
+  var missing = BAT_SLOTS.concat(SP_SLOTS, rpS, ["CP"]).filter(function (s) { return !pk(s); });
+  if (missing.length) return { ok: false, missing: missing, team: team };
+  var label = function (p) { var ct = shareCardName(p.cardType), y = p.year ? String(p.year).slice(-2) : ""; return p.name + (ct || y ? " " + ct + y : ""); };
+  var r2 = function (x) { return Math.round(Math.max(1, Math.min(300, x || 0)) * 100) / 100; };   /* 1 ~ 300 — 직접 등록 카드 오타(744 등)가 엔진을 넘기지 않게 */
+  /* 주루 · 수비 · 지구력 — 위 설명의 추정. ref = 강화 기준 줄(타자 인내 · 투수 변화), ex = 주 능력치 덧붙이기 평균 */
+  var SUB = { run: [9, 0.862], bdef: [8, 0.848], sta: [9, 0.823], pdef: [6, 0.664] };
+  var mean = function (a) { return a.reduce(function (t, x) { return t + (x || 0); }, 0) / a.length; };
+  var sub = function (p, key, ref, enh, ex, k) { return Math.round(Math.max(1, Math.min(300, (p[key] || 0) + getEnhVal(p.cardType, ref, enh || "") + teamFlagStatAdj(p) + SUB[k][0] + SUB[k][1] * ex))); };
+  var skills = function (p, lu, sdB, cat) {
+    var mn = isLvManual(p), pts = (sdB && sdB.ptSkills) || [], out = [];
+    [[lu.skill1, lu.s1Lv, 1], [lu.skill2, lu.s2Lv, 2], [lu.skill3, lu.s3Lv, 3]].forEach(function (x) {
+      if (!x[0]) return;
+      var lv = effSkillLv(x[0], x[1], mn, cardLvType(p), x[2], cat, pts);
+      if (lv > 0) out.push([skillTableName(x[0], cat), lv]);   /* 레벨 0 = 효과 없음 — 엔진에 보내지 않는다(12-06 실제 덱 점검: 타자 678 · 투수 1,236칸) · 이름은 사이트 점수 계산과 같은 이름으로(옛 이름 · 띄어쓰기 — 언터처블 → 언터쳐블 등, 12-07) */
+    });
+    return out;
+  };
+  var pots = function (p) { return [p.pot1 || "", p.pot2 || "", "", "", "", NO_AWAKEN_CARDS[p.cardType] ? "" : (p.pot3 || "")]; };
+  var bats = o.batOrder.map(function (slot, i) {
+    var p = orderPl(pk(slot), i), lu = lineupLu(p), sdB = calcSDBonus(p, slot, sd, totalSP, i), c = calcBat(p, lu, sdB);
+    var b = { slot: slot, pos: slot, name: label(p), team: p.team || "", ctype: p.cardType || "", hand: p.hand || "우", stars: p.stars || CARD_STARS[p.cardType] || 5,
+      skills: skills(p, lu, sdB, "타자"), pots: pots(p), site_score: c.total,
+      P: r2(c.power), C: r2(c.accuracy), E: r2(c.eye), Pa: r2(c.patience),
+      Sp: sub(p, "running", "인내", lu.enhance, mean([sdB.p, sdB.a, sdB.e, sdB.n]), "run"), D: sub(p, "defense", "인내", lu.enhance, mean([sdB.p, sdB.a, sdB.e, sdB.n]), "bdef"),
+      LA: p.launchAngle > 0 ? p.launchAngle : 12, wz: p.whiteZone || 0, cz: p.coldZone || 0 };
+    b.ovr = Math.floor((b.P + b.C + b.E + b.Pa + b.Sp + b.D) / 6);
+    return b;
+  });
+  var pit = function (slot, role, group) {
+    var p = pk(slot), lu = lineupLu(p), sdB = calcSDBonus(p, slot, sd, totalSP), c = calcPit(p, lu, sdB);
+    var pt = p.position === "선발" ? "선발" : p.position === "마무리" ? "마무리" : "중계";
+    var x = { slot: slot, name: label(p), team: p.team || "", ctype: p.cardType || "", hand: p.hand || "우", stars: p.stars || CARD_STARS[p.cardType] || 5,
+      skills: skills(p, lu, sdB, pt), pots: pots(p), site_score: c.total, role: role, group: group,
+      V: r2(c.speed), M: r2(c.change), S: r2(c.stuff), Ct: r2(c.control),
+      St: sub(p, "stamina", "변화", lu.enhance, mean([sdB.c, sdB.s, sdB.ctl]), "sta"), D: sub(p, "defense", "변화", lu.enhance, mean([sdB.c, sdB.s, sdB.ctl]), "pdef") };
+    x.ovr = Math.floor((x.V + x.M + x.S + x.Ct + x.St + x.D) / 6);
+    return x;
+  };
+  var lvN = function (v) { var n = parseInt(v, 10); return n > 0 ? n : 0; };
+  var seq = rpAppearance(o.bpcIdx, o.rpOrder).seq;
+  var deck = { id: "site", team: team, tot: calcLineupTotal(pk, sd, o), bpc: [cfg.w, cfg.l, cfg.r], tactic: [o.tactic, o.chase],
+    buffs: { natBat: lvN(sd.natBat || sd._autoNatBat), natPit: lvN(sd.natPit || sd._autoNatPit), catchLead: lvN(sd.catchLead || sd._autoCatch) },
+    batters: bats, sp: SP_SLOTS.map(function (s) { return pit(s, "SP", null); }),
+    rp: seq.map(function (s, k) { return pit(s, "RP", k < cfg.w ? "W" : k < cfg.w + cfg.l ? "C" : "L"); }),
+    cp: pit("CP", "CP", null) };
+  return { ok: true, missing: [], deck: deck, tot: deck.tot, team: team };
+}
+export { SHARE_CT, shareCardName, CARD_STARS, rcDeckSnapshot };

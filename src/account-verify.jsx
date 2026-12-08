@@ -115,8 +115,9 @@ export function GuideFigure(p) {
 }
 
 /* ── 인증 신청 ── */
+/* p.reverify = { nickname, team } 이면 '등수 갱신(재인증)' — 닉네임 · 구단은 지금 연결 그대로, 새 캡처만 올린다(12-07 랭커 도장깨기 덱 점수 상한) */
 function VerifyForm(p) {
-  var api = p.api;
+  var api = p.api, rv = p.reverify || null;
   var _n = useState(p.nickname || ""); var nick = _n[0]; var setNick = _n[1];
   var _t = useState(VERIFY_TEAMS.indexOf(p.team) >= 0 ? p.team : ""); var team = _t[0]; var setTeam = _t[1];
   var _f = useState(null); var file = _f[0]; var setFile = _f[1];
@@ -125,7 +126,7 @@ function VerifyForm(p) {
   var _b = useState(false); var busy = _b[0]; var setBusy = _b[1];
   var _e = useState(""); var err = _e[0]; var setErr = _e[1];
   useEffect(function () { return function () { if (preview) URL.revokeObjectURL(preview); }; }, [preview]);
-  var ready = nick.trim() && team && file && agree && !busy;
+  var ready = (rv || (nick.trim() && team)) && file && agree && !busy;
   var pick = function (e) {
     var f = e.target.files && e.target.files[0]; e.target.value = "";
     if (!f) return;
@@ -140,12 +141,13 @@ function VerifyForm(p) {
       var checks = null;
       try { checks = await checkShot(file); } catch (x) { checks = null; }
       var path = await api.uploadShot(file);
-      try { await api.submitVerify(nick.trim(), team, path, checks); }
+      try { if (rv) await api.reverifyAccount(path, checks); else await api.submitVerify(nick.trim(), team, path, checks); }
       catch (x) { api.removeMyShot(path); throw x; }   /* 신청이 안 됐으면 올린 캡처도 남기지 않는다 */
       setBusy(false); p.onDone();
     } catch (x) { setBusy(false); setErr(x.message || String(x)); }
   };
   return (<div>
+    {rv && (<Note style={{ marginBottom: 8 }}><b>{"📈 등수 갱신(재인증)"}</b>{" — 지금 캡처로 인증 등수(이전 시즌 순위)를 새로 적어요. 게임 계정 연결과 덱 최신화는 그대로예요."}</Note>)}
     <Sec title="① 이 화면을 캡처해 주세요">
       <div style={{ fontSize: 12.5, color: "var(--t2)", lineHeight: 1.65, marginBottom: 10 }}>
         {"게임에서 내 프로필 → "}<b>{"통계"}</b>{" 탭을 열고, 살짝 위로 올려 아래 세 가지가 한 화면에 보이게 찍어요."}
@@ -157,13 +159,15 @@ function VerifyForm(p) {
         <div><b style={{ color: "#FF5A5A" }}>{"③ "}</b>{"챌린지 모드 · 랭킹 챌린지 · 이전 시즌(점수 · 순위 · 전적 · 승률)"}</div>
       </div>
     </Sec>
-    <Sec title="② 닉네임 · 구단 · 캡처">
+    <Sec title={rv ? "② 캡처" : "② 닉네임 · 구단 · 캡처"}>
       <div style={{ display: "grid", gap: 8 }}>
+        {rv ? (<div style={{ fontSize: 12.5, color: "var(--t2)" }}>{"닉네임 · 구단: "}<b style={{ color: "var(--t1)" }}>{rv.nickname + " · " + rv.team}</b>{" (지금 연결 그대로)"}</div>)
+          : (<React.Fragment>
         <input value={nick} maxLength={20} onChange={function (e) { setNick(e.target.value); }} placeholder="게임 닉네임 (캡처와 똑같이)" autoComplete="off" spellCheck={false} style={INP} aria-label="게임 닉네임" />
         <select value={team} onChange={function (e) { setTeam(e.target.value); }} style={INP} aria-label="게임 구단">
           <option value="">{"게임에서 고른 구단"}</option>
           {VERIFY_TEAMS.map(function (t) { return (<option key={t} value={t}>{t}</option>); })}
-        </select>
+        </select></React.Fragment>)}
         <label style={Object.assign({}, GHOST, { display: "flex", alignItems: "center", justifyContent: "center", gap: 6, textAlign: "center", boxSizing: "border-box" })}>
           <span>{file ? "📷 캡처 바꾸기" : "📷 캡처 고르기"}</span>
           <input type="file" accept="image/*" onChange={pick} style={{ display: "none" }} />
@@ -180,7 +184,7 @@ function VerifyForm(p) {
     {err && (<Note kind="err" style={{ marginTop: 10 }}>{err}</Note>)}
     <div style={{ display: "flex", gap: 8, marginTop: 14 }}>
       {p.onCancel && (<button type="button" onClick={p.onCancel} style={GHOST}>{"뒤로"}</button>)}
-      <button type="button" onClick={send} disabled={!ready} style={Object.assign(primary(ready), { flex: 1 })}>{busy ? "올리는 중…" : "인증 신청"}</button>
+      <button type="button" onClick={send} disabled={!ready} style={Object.assign(primary(ready), { flex: 1 })}>{busy ? "올리는 중…" : rv ? "등수 갱신 신청" : "인증 신청"}</button>
     </div>
   </div>);
 }
@@ -427,7 +431,8 @@ function AdminReview(p) {
             <div style={{ flex: 1, minWidth: 0, fontSize: 12.5, lineHeight: 1.65 }}>
               <div style={{ fontSize: 14.5, fontWeight: 900 }}>{a.nickname}<span style={{ fontSize: 12, fontWeight: 600, color: "var(--t2)" }}>{" · " + a.team}</span></div>
               <div style={{ color: "var(--td)", fontSize: 11.5 }}>{kst(a.created_at, true) + " 신청 · " + String(a.user_id).slice(0, 8)}</div>
-              {a.current && (<div style={{ color: "var(--vf-info)" }}>{"지금 연결: " + a.current.nickname + " · " + a.current.team + " (닉네임 바꿈?)"}</div>)}
+              {a.checks && a.checks.reverify ? (<div style={{ color: "var(--vf-info)", fontWeight: 700 }}>{"📈 등수 갱신(재인증) — 같은 연결의 인증 등수만 새로 적어요" + (a.current && a.current.prev && a.current.prev.rank ? " · 지금 인증 등수 " + a.current.prev.rank + "위" : "")}</div>)
+                : a.current && (<div style={{ color: "var(--vf-info)" }}>{"지금 연결: " + a.current.nickname + " · " + a.current.team + " (닉네임 바꿈?)"}</div>)}
               {a.conflict && (<div style={{ color: "var(--vf-err)", fontWeight: 700 }}>{"⚠ 이 닉네임은 다른 계정(" + String(a.conflict.user_id).slice(0, 8) + ", " + kst(a.conflict.linked_at) + " 연결)에 연결돼 있어요 — 되찾기면 그 연결을 먼저 해제"}</div>)}
               {flags.map(function (f, i) { return (<div key={i} style={{ color: f.lv === "warn" ? "var(--vf-warn)" : "var(--td)", fontSize: 11.5 }}>{(f.lv === "warn" ? "⚠ " : "· ") + f.t}</div>); })}
               <div style={{ fontSize: 11.5, color: "var(--t2)", marginTop: 6 }}>{"확인: ① 닉네임 = 적은 닉네임 ② 자기 소개 오른쪽 연필 ③ 챌린지 모드 · 랭킹 챌린지 · 이전 시즌"}</div>
@@ -523,6 +528,7 @@ function VerifyModalInner(p) {
   useEffect(function () {
     if (!p.open) { setView("main"); setArrivedRow(null); setDone(""); setTab("me"); autoRef.current = false; return; }
     reload();
+    if (p.start === "form" || p.start === "reverify") setView(p.start);   /* 랭커 도장깨기에서 '계정 인증' · '등수 갱신'으로 바로 열기 */
   }, [p.open]);
   /* 메뉴의 '도착한 덱' 알림에서 바로 열기 */
   useEffect(function () {
@@ -550,6 +556,8 @@ function VerifyModalInner(p) {
   else if (!me) main = (<Note>{err ? err : "불러오는 중…"}</Note>);
   else if (view === "arrived" && arrivedRow) main = (<ArrivedView api={api} row={arrivedRow} mobile={mob} decks={p.decks} curDeckId={p.curDeckId} deckMax={p.deckMax} tools={p.tools}
     onApply={p.onApply} onOpenDeck={p.onOpenDeck} onBack={function () { setView("main"); setArrivedRow(null); }} onDone={changed} />);
+  else if (view === "reverify" && acc) main = (<VerifyForm api={api} mobile={mob} reverify={{ nickname: acc.nickname, team: acc.team }}
+    onCancel={function () { setView("main"); }} onDone={function () { changed("등수 갱신을 신청했어요 — 심사가 끝나면 새 등수로 바뀌어요"); }} />);
   else if (view === "form" || (!acc && !(req && req.status === "pending"))) {
     var lastBad = req && (req.status === "rejected" || req.status === "revoked") ? req : null;
     main = (<div>
@@ -579,10 +587,11 @@ function VerifyModalInner(p) {
           <div style={{ fontSize: 11.5, color: "var(--t2)" }}>{"인증됨 · " + kst(acc.linked_at) + (pv && pv.rank ? " · 인증 때 지난 시즌 " + pv.rank + "위" : "")}</div>
         </div>
       </div>
-      {req && req.status === "pending" && (<Note kind="warn" style={{ marginTop: 8 }}>{"새 인증(" + req.nickname + " · " + req.team + ") 심사 중이에요"}</Note>)}
+      {req && req.status === "pending" && (<Note kind="warn" style={{ marginTop: 8 }}>{req.checks && req.checks.reverify ? "📈 등수 갱신 심사 중이에요 — 승인되면 새 등수로 바뀌어요" : "새 인증(" + req.nickname + " · " + req.team + ") 심사 중이에요"}</Note>)}
       <RefreshBox api={api} me={me} decks={p.decks} curDeckId={p.curDeckId} deckMax={p.deckMax} reload={reload}
         openArrived={function (r) { setArrivedRow(r); setView("arrived"); }} />
       <div style={{ display: "flex", gap: 12, marginTop: 12 }}>
+        <button type="button" onClick={function () { setView("reverify"); }} style={LINK} title="지금 캡처로 인증 등수(이전 시즌 순위)를 새로 적어요 — 랭커 도장깨기에 쓸 수 있는 덱 점수가 이 등수로 정해져요">{"📈 등수 갱신"}</button>
         <button type="button" onClick={function () { setView("form"); }} style={LINK} title="게임 닉네임을 바꿨을 때">{"닉네임 바뀜 · 다시 인증"}</button>
         <button type="button" onClick={unlink} disabled={busy} style={Object.assign({}, LINK, { marginLeft: "auto" })}>{"연결 풀기"}</button>
       </div>
