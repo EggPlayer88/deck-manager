@@ -1,0 +1,435 @@
+{
+ "ver": "b373da92",
+ "files": [
+  {
+   "p": "fonts/JetBrainsMono_800.woff2",
+   "size": 21236,
+   "sha256": "237d0cbcf1aacd607e07f610d79cbc880edbffcc99ebcf417c502f8fa873ee53"
+  },
+  {
+   "p": "fonts/LICENSE.txt",
+   "size": 25174,
+   "sha256": "b5d3509d8b6d63e5c232b94dfcaa6759c1aab06316bb24e818610c7ef9009a6b"
+  },
+  {
+   "p": "fonts/Lobster_400.woff2",
+   "size": 33844,
+   "sha256": "aed68c73817364906ff95d97be87246d106bd38d5e4397e4866ec831ee22f7ba"
+  },
+  {
+   "p": "fonts/Oswald_700.woff2",
+   "size": 12672,
+   "sha256": "aae665c75af89ea7cb7d8ccc8b0911ea72267442ebcd84f6e3efa041ad3b3c16"
+  },
+  {
+   "p": "fonts/RobotoSlab_900.woff2",
+   "size": 14340,
+   "sha256": "aa0b6c46450a105170f8eaf47618e87c2d4dff2f95b3038e3fe95a87a8a693f5"
+  },
+  {
+   "p": "motions/Air Squat Bent Arms.mot",
+   "size": 27460,
+   "sha256": "3d659f604adf963c8ea668949c0e2cb89be944f85e587ab49f13f6c93b63039f"
+  },
+  {
+   "p": "motions/Air Squat Bent Arms.mot.gz",
+   "size": 19207,
+   "sha256": "113588fef3e6173488147686cc88e2fdd7eda24d9fab280d3f164ec0f473033c"
+  },
+  {
+   "p": "motions/Baseball Hit (Homerun).mot",
+   "size": 108724,
+   "sha256": "986f278f49cf2b3a763fac26b533d60335a1e50fababc0c8c456a9b4f3bf2774"
+  },
+  {
+   "p": "motions/Baseball Hit (Homerun).mot.gz",
+   "size": 60067,
+   "sha256": "d1be1b7e34c0491c03a002cd9d413c6c6e998ca3ffa0c927ec2412fab7b09309"
+  },
+  {
+   "p": "motions/Baseball Hit (Single).mot",
+   "size": 58604,
+   "sha256": "ca6b628516e0226f08d4b6766893e47cb5c7b575139ba8521cfa5e12922349e0"
+  },
+  {
+   "p": "motions/Baseball Hit (Single).mot.gz",
+   "size": 30554,
+   "sha256": "12195497fd7c65849da6ca0b2f68478e6ba6f806dcd644bb06e9159bea2089a4"
+  },
+  {
+   "p": "motions/Baseball Idle.mot",
+   "size": 12616,
+   "sha256": "21559f17791051eebfb9e6e0f4dcb289d1e735629be30a6cdc2f0fc27c30d881"
+  },
+  {
+   "p": "motions/Baseball Idle.mot.gz",
+   "size": 7962,
+   "sha256": "4932f27b531d5868e7e0924a2d53b1cb6dc0d35a40b0dc3a19ccd7be24fb4170"
+  },
+  {
+   "p": "motions/Baseball Pitching (Pitching A Baseball).mot",
+   "size": 100588,
+   "sha256": "d08895238d561206647e8dcb193b104b569f610acc00f7208e40fd33e3b492b5"
+  },
+  {
+   "p": "motions/Baseball Pitching (Pitching A Baseball).mot.gz",
+   "size": 65819,
+   "sha256": "39d2b1cf7c95d7ca7531329588a2ae01b6aaf4114730628584dd0ed966bd4267"
+  },
+  {
+   "p": "motions/Baseball Pitching (Practice).mot",
+   "size": 104868,
+   "sha256": "55fbb28682127bcb5520fdd96080e82846af562f78a2da80d6345f5078ab1ba0"
+  },
+  {
+   "p": "motions/Baseball Pitching (Practice).mot.gz",
+   "size": 59601,
+   "sha256": "311b9db1dc5c37b5884d40f430e972ff200a6c4c41b76e2b57676a4dfd842f75"
+  },
+  {
+   "p": "motions/Baseball Strike.mot",
+   "size": 146896,
+   "sha256": "f6a4d54cb5f93f392d19a7be7f25d67cce3240f204bbde1a529d1995e3e72bf5"
+  },
+  {
+   "p": "motions/Baseball Strike.mot.gz",
+   "size": 92728,
+   "sha256": "1b48c475b8b27b9c88f03714954d7dba5cf0827db5b82dbef9262227beb019a5"
+  },
+  {
+   "p": "motions/Baseball Umpire.mot",
+   "size": 27164,
+   "sha256": "578b381581cbb72ffb63d4f8f28a4a529e405cdf7edb36d77660cf97195a4937"
+  },
+  {
+   "p": "motions/Baseball Umpire.mot.gz",
+   "size": 15786,
+   "sha256": "1774214c86f1e6916ac85e37e931f5fcd248511bbedda04e3c8dec9c34b11aef"
+  },
+  {
+   "p": "motions/Baseball Walk Out.mot",
+   "size": 40848,
+   "sha256": "528165ca02c5eea24f65c320f16b905bd33e9d616b2ca106f0bf0712c9e92765"
+  },
+  {
+   "p": "motions/Baseball Walk Out.mot.gz",
+   "size": 31283,
+   "sha256": "0c08f7477f963224297081e27ab234e5c2ee3360eb894c552653d80ab35f0875"
+  },
+  {
+   "p": "motions/Cheering.mot",
+   "size": 34772,
+   "sha256": "50ac35421d778726c6b20965619b426c6fbeccc3db025b7cb87848d6499c4779"
+  },
+  {
+   "p": "motions/Cheering.mot.gz",
+   "size": 21553,
+   "sha256": "5a5ba181ea6a404684ffb98da9323f874beab157e37f111412d5d7404cd9c6c2"
+  },
+  {
+   "p": "motions/Defeated.mot",
+   "size": 88412,
+   "sha256": "6f211133a3ec1c303193373310579d650706cb9687fef0edd249bedf4c4f4b21"
+  },
+  {
+   "p": "motions/Defeated.mot.gz",
+   "size": 61071,
+   "sha256": "64b008885f1d0f8dccc8312cf5c6b98f7c7b2d6a8baf5ff6484fd773c357eff2"
+  },
+  {
+   "p": "motions/Disappointed.mot",
+   "size": 53888,
+   "sha256": "be1fab54873a18911292017876d5f8dea1b7816b9b7dff7691048a93af6270d3"
+  },
+  {
+   "p": "motions/Disappointed.mot.gz",
+   "size": 36611,
+   "sha256": "59351cba3df82850751ea51061f04ef5179b888f7566ebcdeab9fd636045c06c"
+  },
+  {
+   "p": "motions/Fist Pump.mot",
+   "size": 29216,
+   "sha256": "596381624619a7a6079b7daa68ddadb48d02677a0569bf1d41e3684c649f7aff"
+  },
+  {
+   "p": "motions/Fist Pump.mot.gz",
+   "size": 21569,
+   "sha256": "36ca34963b6d79ac6428e23a2c5b3ed2ba600f29e3d5d094bd65406621baa5b4"
+  },
+  {
+   "p": "motions/Goalkeeper Diving Save.mot",
+   "size": 45672,
+   "sha256": "0eb09c4cf0ee3163574e41a462bdb0b6fc06bd035a111ec17215f189df7188b9"
+  },
+  {
+   "p": "motions/Goalkeeper Diving Save.mot.gz",
+   "size": 27603,
+   "sha256": "568b0615ba4be3174653e06e6ee48c1713dd8bb7ed2b3173c1cb07a761cfe8fc"
+  },
+  {
+   "p": "motions/Goalkeeper Idle.mot",
+   "size": 61204,
+   "sha256": "95dec2d32b85c860bcb645d6f948310a4a802036fade42e31deff6c33b5bb9c3"
+  },
+  {
+   "p": "motions/Goalkeeper Idle.mot.gz",
+   "size": 45032,
+   "sha256": "c2e2e300076ba73eefe53e05f670883b20f571325ad1ef59d0fe0910fea5196d"
+  },
+  {
+   "p": "motions/Jogging.mot",
+   "size": 35976,
+   "sha256": "29f851a6cdd67347d43595990bc76c5e49978dc6f0c80d7d9793598e826b73ee"
+  },
+  {
+   "p": "motions/Jogging.mot.gz",
+   "size": 28619,
+   "sha256": "fc80232e866d31480884364fd13b8760f3eae3efef6de5a6fad24e4dbf3b2a80"
+  },
+  {
+   "p": "motions/Running Slide.mot",
+   "size": 20372,
+   "sha256": "152d9631896555e3e854937da22de589a71ce7a272b50175132a9e828bb11070"
+  },
+  {
+   "p": "motions/Running Slide.mot.gz",
+   "size": 15854,
+   "sha256": "dee53df58fe559488f8a81080a33798816672eca627abdd8a87c7f67e9da78b6"
+  },
+  {
+   "p": "motions/Soccer Tackle.mot",
+   "size": 27104,
+   "sha256": "47335adc7db2f9640037e42ab53d0c2c8d0c5796d0b001b61e12706796078c7c"
+  },
+  {
+   "p": "motions/Soccer Tackle.mot.gz",
+   "size": 19538,
+   "sha256": "91eec8d0b8dc64e7c3cd345475f1429b2fb8c0f0d83a11816a45a0509b80e718"
+  },
+  {
+   "p": "motions/Sprint.mot",
+   "size": 9972,
+   "sha256": "667a875bd2428016307ab147035c462c0e703e241b0b829ce296e4745c8cb58b"
+  },
+  {
+   "p": "motions/Sprint.mot.gz",
+   "size": 5835,
+   "sha256": "ee6382a4ddcae281ce647502eb17c169e78b1c06dc499564f0ba6284ec237f0b"
+  },
+  {
+   "p": "motions/Throw Object.mot",
+   "size": 70852,
+   "sha256": "2bff25b8b898efdfd1d440102a6d9ab117f3fbe678cec2b0d239cdbb0296a241"
+  },
+  {
+   "p": "motions/Throw Object.mot.gz",
+   "size": 54657,
+   "sha256": "2889370c867b0d04bd26b3042eee663377c9c42e1abfd2ed893f6f8b6b06eba1"
+  },
+  {
+   "p": "motions/skeleton.json",
+   "size": 8084,
+   "sha256": "3736e98d25afb5e51b0bca6f7f35c394490166b3866ab2b7a8a027bae202b3b0"
+  },
+  {
+   "p": "vroid/player_base.vrm",
+   "size": 1031868,
+   "sha256": "4d4247f96021ba02ac1494dac0fcf47893317fefea0e1173706be6d6c5c57bd9"
+  },
+  {
+   "p": "vroid/player_base.vrm.gz",
+   "size": 493873,
+   "sha256": "7030c390091bf109f03a70ea5088e62cec573c12f9d1cdfb86543af11b71d40e"
+  },
+  {
+   "p": "vroid/player_v2.vrm",
+   "size": 1025848,
+   "sha256": "ec7344cb794665811c9321f4df9dee5c2253f03c874a2607f89f88cc58496dc0"
+  },
+  {
+   "p": "vroid/player_v2.vrm.gz",
+   "size": 483761,
+   "sha256": "47989195515d611d687e5a24c571c6d4d20cbbd017ec30b10c064b2eb440d7d7"
+  },
+  {
+   "p": "vroid/player_v3.vrm",
+   "size": 1075784,
+   "sha256": "1eab1b89d74f104491a0ee245ff85346945bf704ae269aa45483a682482d0e94"
+  },
+  {
+   "p": "vroid/player_v3.vrm.gz",
+   "size": 544915,
+   "sha256": "728d0541898bd29194ffb8a547a6fec172103e4b168a89f9500de3093691a8d0"
+  },
+  {
+   "p": "vroid/player_v4.vrm",
+   "size": 974088,
+   "sha256": "c64d45bf8f2931b2dd853183d7cb4ba2699c6edfbfe3e0919f13cc2daa50315a"
+  },
+  {
+   "p": "vroid/player_v4.vrm.gz",
+   "size": 445964,
+   "sha256": "f9b278c73a58ffac379d5b1ba145f19c57a9c7c6fb21ac77206d2a4fc42d24a0"
+  },
+  {
+   "p": "vroid/player_v5.vrm",
+   "size": 998544,
+   "sha256": "973fe2da1df1f334bcc506bc56c942976099d69770b715c44c9f39a4c25bbb9a"
+  },
+  {
+   "p": "vroid/player_v5.vrm.gz",
+   "size": 460759,
+   "sha256": "cd4b86fc497a5c7f57cb3e2181a0e988ddeecc0d8ec74e1c532ac4ce4452953d"
+  },
+  {
+   "p": "vroid/player_v6.vrm",
+   "size": 1113324,
+   "sha256": "cb88e997651f3ce8b0336a553f35ffe94d7b3da91c2ac4503dc17c032aebcda7"
+  },
+  {
+   "p": "vroid/player_v6.vrm.gz",
+   "size": 554725,
+   "sha256": "02dd245c2548486eaf8045663e3d943bbd829772ab197ce2a9937bb6241d49c8"
+  },
+  {
+   "p": "vroid/player_v7.vrm",
+   "size": 607672,
+   "sha256": "cda0889632658a97dc86f58e463f411c83611ca3b46013aa651c47f278409b05"
+  },
+  {
+   "p": "vroid/player_v7.vrm.gz",
+   "size": 373020,
+   "sha256": "080f91e18b44e74ce70ded9b9fe029b75971e71d067b477a50c67ca5c8e7fe1b"
+  },
+  {
+   "p": "vroid/player_v8.vrm",
+   "size": 1094160,
+   "sha256": "0baafdc5f915d877ff9716236f67e4f6a9d88aafefd7cd4fc34bfab91432001a"
+  },
+  {
+   "p": "vroid/player_v8.vrm.gz",
+   "size": 515300,
+   "sha256": "152fa330776c44e5b7de70b8d5427b0883269815f8b79fe9f0be2c365ac8dc05"
+  },
+  {
+   "p": "vroid/tex/1bff5b7c0f7e8dcf.webp",
+   "size": 9464,
+   "sha256": "c52eb06a6be515998a09eb2f57a3a6cc358b3759f69a1340e5555a795a77d899"
+  },
+  {
+   "p": "vroid/tex/1e96c358abd7f588.webp",
+   "size": 12278,
+   "sha256": "33a02f8cb6e25252ac4a82039d8b484702763e7765dc0c5a725ca65b25923d68"
+  },
+  {
+   "p": "vroid/tex/2ba69bda8f94bb14.webp",
+   "size": 66,
+   "sha256": "0333f30b1dd64188dbf89efd7a42b73adfb044e4b52b01a155f7a17bcae1615e"
+  },
+  {
+   "p": "vroid/tex/318de32555c64919.webp",
+   "size": 1232,
+   "sha256": "d0cc0a26f103b6b34f817428e66adbd894081eb000b74e3f07d6d5b52037d916"
+  },
+  {
+   "p": "vroid/tex/3718ad0d4cd8898a.webp",
+   "size": 2154,
+   "sha256": "98393bed0dc52abbd89c1b83655ee78c11ede9a1522eacef86c48a4fa855ec5c"
+  },
+  {
+   "p": "vroid/tex/59c3618bbc396a4a.webp",
+   "size": 7972,
+   "sha256": "ded4a0bdee49a964e970e6f145cf115519fac5ea9baae7849756c43c5f1e9564"
+  },
+  {
+   "p": "vroid/tex/5a325f522400a428.webp",
+   "size": 1948,
+   "sha256": "ef1af1ca38990cdb87cf903847fe7056730f13f1f63d5d0e24d3961b93d4dfd5"
+  },
+  {
+   "p": "vroid/tex/5b275b98a58ad962.webp",
+   "size": 35272,
+   "sha256": "c4a3eb6c9e7ceade75f735eb61d2d942cdbf97c5f968948446e67bc78cb32295"
+  },
+  {
+   "p": "vroid/tex/5ff7d66c6a61be99.webp",
+   "size": 3098,
+   "sha256": "2997db496ca54c9b1f08721235256cf407ced5a28183689f7425f1b8dd9db22f"
+  },
+  {
+   "p": "vroid/tex/617d2904411e1f00.webp",
+   "size": 5510,
+   "sha256": "5434f4d2a9d5ae882f7a9299c647fccc5ae173f947c53a044b0e3b9a9a75ac7c"
+  },
+  {
+   "p": "vroid/tex/617da12eb42a98a1.webp",
+   "size": 11088,
+   "sha256": "60a20ec0c32737d778b8bc1ccf555d6397ead967eb4826b9d64752ea3c75cb37"
+  },
+  {
+   "p": "vroid/tex/64c07e08322a22c0.webp",
+   "size": 2766,
+   "sha256": "a9840e7e616676ee9029a87044812b202d0ef86b4c185d29c4b8ac718f19dc37"
+  },
+  {
+   "p": "vroid/tex/66c139b9fad26eaa.webp",
+   "size": 1838,
+   "sha256": "531eb970818c14508fc7b2e2f21d756e2651a26912d6be04372f9c4a8e5a479b"
+  },
+  {
+   "p": "vroid/tex/68c0b4f99580a848.webp",
+   "size": 2202,
+   "sha256": "4df998a0326e027fc2c0420df512fd2515624dc7be32049152fefd8e57bcb871"
+  },
+  {
+   "p": "vroid/tex/6ba6abd19e0e6db1.webp",
+   "size": 11008,
+   "sha256": "2b45f3f3fc55bac43bdd02ec26af66ea8bf8a654eeea8a929128bfa985d43e04"
+  },
+  {
+   "p": "vroid/tex/6d7b85c9bdd16cad.webp",
+   "size": 24662,
+   "sha256": "030e6b3cc36f8e346d7ded72cfd461a4b885e65873852e81477c7a22ea2f3dd1"
+  },
+  {
+   "p": "vroid/tex/7363f5a14dca1ad2.webp",
+   "size": 43602,
+   "sha256": "68d25d6e12cf4e77797071878eb4045aa45fec1efe92578da1b9d98f0081b9fd"
+  },
+  {
+   "p": "vroid/tex/7e45d2bda7551f35.webp",
+   "size": 4056,
+   "sha256": "73ac16498bca157feceb661a8fd8687b31abd3e504082611b3f90669cec372fa"
+  },
+  {
+   "p": "vroid/tex/82b7efd8a2263621.webp",
+   "size": 5254,
+   "sha256": "70fde41eab27c3ce8eeeaf064968e161c8f66c9225d5be2618ee69804a7e61af"
+  },
+  {
+   "p": "vroid/tex/d6c887228b95679a.webp",
+   "size": 14026,
+   "sha256": "fd6023546133d9c927b5ed853ed7a2191b261ef7f4ff0896e97b1ba8f867612e"
+  },
+  {
+   "p": "vroid/tex/e93582315c9ec223.webp",
+   "size": 28130,
+   "sha256": "338e13a86043dffaaa54e40d62c4fce36792a1e56c98b6a72fdef103a6e44f07"
+  },
+  {
+   "p": "vroid/tex/e9faa87886888ffa.webp",
+   "size": 19010,
+   "sha256": "1a63bde6fb7e8edf4c0dc79ec093e753938aaf91e539b96504128de227f7a390"
+  },
+  {
+   "p": "vroid/tex/ec52931b2147e6d0.webp",
+   "size": 44,
+   "sha256": "79c66acb18125162ba2c4890b69e3f7bd5caa0a879af07be629573a79566b7fe"
+  },
+  {
+   "p": "vroid/tex/f9e256c4ad986d03.webp",
+   "size": 9492,
+   "sha256": "074b87c0a8049065fedb31178214edd4a7559bb97a11ae1b6cfd30b074ee5a47"
+  }
+ ]
+}

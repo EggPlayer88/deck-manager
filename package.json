@@ -5,14 +5,18 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "vite build && node scripts/rc3d-fetch.mjs",
     "preview": "vite preview",
-    "photos": "node scripts/sync-photos.mjs"
+    "photos": "node scripts/sync-photos.mjs",
+    "rc3d": "node scripts/rc3d-fetch.mjs --to public",
+    "rc3d:upload": "node scripts/rc3d-upload.mjs"
   },
   "dependencies": {
+    "@pixiv/three-vrm": "3.6.1",
     "@supabase/supabase-js": "^2.49.0",
     "react": "^18.2.0",
-    "react-dom": "^18.2.0"
+    "react-dom": "^18.2.0",
+    "three": "0.160.0"
   },
   "devDependencies": {
     "@vitejs/plugin-react": "^4.2.0",
