@@ -7,7 +7,9 @@
      이름은 숫자 그대로 쓴다(11-30 사용자: '지금 제일 센 카드' 같은 말은 어색 — 빠른 단추도 뺌)
    - 전체(팀 무관) = 모든 구단 카드를 한 줄로 — 점수는 카드마다 자기 구단 덱에 넣었을 때(타팀 −3 없음, 11-30 사용자: '팀 무관(자기 구단 덱)' 이름이 이상).
      팀을 고르면 그 덱 기준 — 타팀 시그 · 임팩 = FA, 국대 = WC,
-     골글은 늘 선택 팀, 올스타는 그대로, 타팀 라이브는 넣을 수 없어 목록에서 빠진다
+     골글은 늘 선택 팀, 올스타는 그대로, 타팀 라이브는 넣을 수 없어 목록에서 빠진다 ·
+     팀을 고르면 'FA 빼기' 단추가 나와 FA · WC 카드를 목록에서 뺄 수 있다(순위는 그대로, 12-10 고객센터 553d7392 · 사용자) ·
+     임팩트 카드는 연도 자리에 임팩트 종류(좌완에이스 등)를 보인다(12-10 같은 글)
    - 연도덱 = 그 해 연도 구간을 켬(임팩트는 어느 연도든 받는다) · 같은 선수의 여러 카드는 모두 보인다
    - 랭커 사용 = in100 최신 판의 덱이 라인업에 쓴 비율(player-lab-usage.js) — 구단을 고르면 그 구단 덱만, 5덱 미만이면 숨긴다(12-01 사용자)
    - 1 · 10 · 30% 의 스킬 조합 · 훈련 · 특훈은 player-lab-sets.js 의 대표 설정(11-30 사용자) — 화면에 보이는 설정 그대로 점수를 센다
@@ -28,11 +30,19 @@ var TOPS = [[0.1, "상위 0.1%", "스킬 · 훈련 · 특훈이 상위 0.1% — 
   [10, "상위 10%", "기본 — 스킬 · 훈련 · 특훈이 상위 10%(일반적으로 키운 경우)", "10%"], [30, "상위 30%", "스킬 · 훈련 · 특훈이 상위 30%", "30%"]];
 var TOP_NAME = { 0.1: "상위 0.1%", 1: "상위 1%", 10: "상위 10%", 30: "상위 30%" };
 var CTS = ["골든글러브", "시그니처", "임팩트", "국가대표", "라이브", "올스타"];
-var KEEP = { pos: "SS", top: 10, team: "", year: "", ct: "", mine: false };     /* 다른 메뉴에 갔다 와도 고른 것 그대로 */
+var KEEP = { pos: "SS", top: 10, team: "", year: "", ct: "", mine: false, noFa: false };     /* 다른 메뉴에 갔다 와도 고른 것 그대로 */
 var CACHE = {};                                                                    /* 상황 → 줄 세운 목록 */
 var PAGE = 50;
 var f1 = function (v) { return (Math.round(v * 10) / 10).toFixed(1); };
 var isBatPos = function (pos) { return ["선발", "중계", "마무리"].indexOf(pos) < 0; };
+/* 고른 팀 덱에서 FA · 와일드카드가 되는 카드 — 타팀 시그 · 임팩 = FA, 타팀 국대 = WC (골글은 늘 선택 팀, 올스타 · 라이브는 아님).
+   카드 줄의 FA · WC 표시와 'FA 빼기'가 같은 기준을 쓴다 (2026-12-10 고객센터 553d7392) */
+/* 카드 줄의 연도 자리 — 임팩트는 연도가 없어서 종류(좌완에이스 등)를 대신 보인다(내 선수 화면과 같은 방식, 12-10 고객센터 553d7392 · 사용자) */
+var yearOf = function (r) { return r.cardType === "임팩트" && r.impactType ? r.impactType : r.year; };
+var faOf = function (r, team, tools) {
+  if (!team || r.cardType === "골든글러브" || tools.teamKey(r.team) === team) return "";
+  return r.cardType === "국가대표" ? "WC" : (r.cardType === "임팩트" || r.cardType === "시그니처") ? "FA" : "";
+};
 
 function cardsOf(dex, pos) {
   return dex.filter(function (r) {
@@ -141,7 +151,7 @@ function Detail(p) {
       <div style={{ flex: 1, minWidth: 0, display: "grid", gap: 10 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 7, flexWrap: "wrap" }}>
           <span style={{ fontSize: mob ? 15 : 16, fontWeight: 900, color: "var(--t1)" }}>{r.name}</span><TypePill r={r} tools={tools} />
-          <span style={{ fontSize: 12, color: "var(--t2)" }}>{[r.year, r.team, r.hand ? r.hand + (isBat ? "타" : "투") : "", r.stars ? "★" + r.stars : ""].filter(Boolean).join(" · ")}</span>
+          <span style={{ fontSize: 12, color: "var(--t2)" }}>{[yearOf(r), r.team, r.hand ? r.hand + (isBat ? "타" : "투") : "", r.stars ? "★" + r.stars : ""].filter(Boolean).join(" · ")}</span>
         </div>
         <div className="plab-tiers" style={{ display: "grid", gridTemplateColumns: (mob ? "52px" : "64px") + " repeat(4, minmax(0, 1fr))", gap: 4, alignItems: "center" }}>
           <span style={lab}>{"상위"}</span>
@@ -236,11 +246,12 @@ export default function PlayerLabPage(p) {
     return function () { clearTimeout(id); };
   }, [openId, tick, need.length]);
 
-  /* 거르기(종류 · 내 카드 · 찾기)는 순위를 다시 매기지 않는다 — 그 포지션 안 순위 그대로 */
+  /* 거르기(종류 · 내 카드 · FA 빼기 · 찾기)는 순위를 다시 매기지 않는다 — 그 포지션 안 순위 그대로 */
   var qq = String(q || "").replace(/\s+/g, "").toLowerCase();
   var rows = cur.list.filter(function (x) {
     if (st.ct && x.r.cardType !== st.ct) return false;
     if (st.mine && !own[x.r.id]) return false;
+    if (st.noFa && faOf(x.r, team, tools)) return false;
     if (qq && String(x.r.name || "").replace(/\s+/g, "").toLowerCase().indexOf(qq) < 0) return false;
     return true;
   });
@@ -289,6 +300,8 @@ export default function PlayerLabPage(p) {
         <option value="">{"카드 종류 전체"}</option>{CTS.map(function (c) { return <option key={c} value={c}>{c}</option>; })}
       </select>
       <button type="button" aria-pressed={st.mine} onClick={function () { set({ mine: !st.mine }); }} style={Object.assign({}, sel, { cursor: "pointer", fontWeight: 700, color: st.mine ? "var(--acc)" : "var(--t2)", borderColor: st.mine ? "var(--acc)" : "var(--bd)", background: st.mine ? "var(--ta)" : "var(--inner)" })}>{"내 카드만"}</button>
+      {team && (<button type="button" aria-pressed={st.noFa} onClick={function () { set({ noFa: !st.noFa }); }} title={"이 덱에서 FA · 와일드카드가 되는 카드(타팀 시그니처 · 임팩트 · 국가대표)를 목록에서 빼요 — 순위는 그대로"}
+        style={Object.assign({}, sel, { cursor: "pointer", fontWeight: 700, color: st.noFa ? "var(--acc)" : "var(--t2)", borderColor: st.noFa ? "var(--acc)" : "var(--bd)", background: st.noFa ? "var(--ta)" : "var(--inner)" })}>{"FA 빼기"}</button>)}
       <input value={q} onChange={function (e) { setQ(e.target.value); setShown(PAGE); }} placeholder="선수 이름" aria-label="선수 이름 찾기"
         style={{ flex: mob ? "1 1 100%" : "0 1 170px", marginLeft: mob ? 0 : "auto", boxSizing: "border-box", padding: "7px 10px", fontSize: 12.5, background: "var(--bg)", border: "1px solid var(--bd)", borderRadius: 8, color: "var(--t1)" }} />
     </div>
@@ -315,8 +328,8 @@ export default function PlayerLabPage(p) {
     var tipMove = baseLong + " " + (bi === undefined ? "목록에 없음" : (bi + 1) + "위") + " → 지금 " + x.rank + "위";
     var tags = [];
     if (own[r.id]) tags.push(<Pill key="own" color="var(--vf-ok)" title="내 선수에 있는 카드">{"내 카드"}</Pill>);
-    if (team && r.cardType !== "골든글러브" && tools.teamKey(r.team) !== team && (r.cardType === "임팩트" || r.cardType === "시그니처" || r.cardType === "국가대표"))
-      tags.push(<Pill key="fa" color="var(--vf-warn)" title="이 덱에서는 FA · 와일드카드 — 능력치 −3 · 특훈 +2 · 2장 한도">{r.cardType === "국가대표" ? "WC" : "FA"}</Pill>);
+    var fa = faOf(r, team, tools);
+    if (fa) tags.push(<Pill key="fa" color="var(--vf-warn)" title="이 덱에서는 FA · 와일드카드 — 능력치 −3 · 특훈 +2 · 2장 한도">{fa}</Pill>);
     var gap = x.rank > 1 ? "−" + f1(max - x.s.total) : "1위";
     if (mob) {
       return (<div key={r.id}>
@@ -331,7 +344,7 @@ export default function PlayerLabPage(p) {
               <span style={{ marginLeft: "auto", fontFamily: "var(--m)", fontSize: 15.5, fontWeight: 800, color: "var(--t1)", flexShrink: 0 }}>{f1(x.s.total)}</span>
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: 7, marginTop: 1, fontSize: 11, color: "var(--td)", whiteSpace: "nowrap" }}>
-              <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{[r.year, r.team].filter(Boolean).join(" · ")}</span>
+              <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{[yearOf(r), r.team].filter(Boolean).join(" · ")}</span>
               {u > 0 && <span title={rkTip(u)} style={{ color: "var(--vf-info)" }}>{"랭커 " + upct + "%"}</span>}
               <span style={{ marginLeft: "auto", display: "inline-flex", gap: 7, alignItems: "baseline" }}><span style={{ fontFamily: "var(--m)" }}>{gap}</span><Move d={d} tip={tipMove} /></span>
             </div>
@@ -352,7 +365,7 @@ export default function PlayerLabPage(p) {
               <span style={{ fontSize: 13.5, fontWeight: 800, color: "var(--t1)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.name}</span>
               <TypePill r={r} tools={tools} />{tags}
             </span>
-            <span style={{ display: "block", fontSize: 11, color: "var(--td)", marginTop: 1 }}>{[r.year, r.team, POS_NAME[r.subPosition] || r.position].filter(Boolean).join(" · ")}</span>
+            <span style={{ display: "block", fontSize: 11, color: "var(--td)", marginTop: 1 }}>{[yearOf(r), r.team, POS_NAME[r.subPosition] || r.position].filter(Boolean).join(" · ")}</span>
           </span>
         </span>
         <span style={{ minWidth: 0 }}>
