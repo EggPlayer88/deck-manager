@@ -1,4 +1,4 @@
-/* 랭커 도장깨기 3D 하이라이트 — 사이트 판(2026-12-09 06:13 · site/make_site.mjs 가 무대 scene_auto.mjs 에서 만듦). 손으로 고치지 말고 무대를 고친 뒤 다시 만들 것. */
+/* 랭커 도장깨기 3D 하이라이트 — 사이트 판(2026-12-09 17:33 · site/make_site.mjs 가 무대 scene_auto.mjs 에서 만듦). 손으로 고치지 말고 무대를 고친 뒤 다시 만들 것. */
 /* 랭커전 3D — 자동 장면: 엔진 경기(api.public_view) 한 판 + 타석 번호 → play_plan.mjs 대본대로 선수 · 공 · 카메라 · 화면 글자.
    ?scene=auto&g=<경기 json(game · me · opp)>&n=<plays 순번>. 같은 (씨앗, n) = 같은 그림. 손 대본 장면(scene_hr · k · 1b · 2b · go · dp · fo · bb)의 동작 · 카메라 틀을 일반화.
    τ(tau) = 경기 시간(초) · 투구 놓는 때 1.2초. 결과(점수 · 주자 · 아웃)는 엔진 그대로, 공 길 · 몸 움직임은 대본(물리로 셈). */
@@ -327,7 +327,8 @@ async function setup(C) {
     const tryAt = (sg) => { let d = D, p = null; for (let i = 0; i < 12; i++) { p = c.clone().addScaledVector(side, sg * d).addScaledVector(toH, 2).add(V(0, 1.6, 0)); const a = Math.atan2(p.x, p.z) * 180 / Math.PI; if (!RF || Math.hypot(p.x, p.z) < RF(a) - 2.5) break; d *= 0.85; } return { p, d }; };
     const A = tryAt(-1), B = tryAt(1); return (B.d > A.d + 1 ? B : A).p; }
   function cam(s, u, tau) { curTau = tau; const ty = s.type;
-    if (ty === 'open') return { p: V().lerpVectors(V(-30, 44, -64), V(-19, 30, -46), ease(u)), l: V().lerpVectors(V(0, 0, 42), V(0, 2, 30), ease(u)), fov: 50, near: 1 };
+    /* 12-10: 시작점을 홈 뒤 가운데 쪽으로(-30, 44, -64 → -12, 44, -70) — 예전엔 첫 1초쯤 홈 뒤 왼쪽 조명탑(a = -150, 12m 앞) 기둥이 화면을 세로로 가림 */
+    if (ty === 'open') return { p: V().lerpVectors(V(-12, 44, -70), V(-19, 30, -46), ease(u)), l: V().lerpVectors(V(0, 0, 42), V(0, 2, 30), ease(u)), fov: 50, near: 1 };
     if (ty === 'pitch') return { p: V(5.0 + 0.06 * Math.sin(u * 4), 13.5, 118), l: V(0.35, isK ? 1.0 : 1.15, 0.0), fov: 3.4, near: 40 };
     if (ty === 'slow') return { p: V().lerpVectors(XV(-3.4, 1.05, 2.9), XV(-3.0, 1.05, 2.55), u), l: XV(0.55, 1.0, 0.25), fov: 30, near: 0.1 };
     if (ty === 'slowK') return { p: V().lerpVectors(XV(-3.4, 0.95, 1.05), XV(-3.05, 0.92, 0.8), u), l: XV(0.45, 0.86, -0.05), fov: 37, near: 0.1 };

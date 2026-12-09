@@ -1,4 +1,4 @@
-/* 랭커 도장깨기 3D 하이라이트 — 사이트 판(2026-12-09 07:02 · site/make_site.mjs 가 무대 play_plan.mjs 에서 만듦). 손으로 고치지 말고 무대를 고친 뒤 다시 만들 것. */
+/* 랭커 도장깨기 3D 하이라이트 — 사이트 판(2026-12-09 17:33 · site/make_site.mjs 가 무대 play_plan.mjs 에서 만듦). 손으로 고치지 말고 무대를 고친 뒤 다시 만들 것. */
 /* 랭커전 3D 자동 장면 — 엔진 타석 한 줄(api.public_view 의 plays[n]) → 장면 대본(누가 · 어디서 · 언제 · 공 길 · 카메라 · 화면 글자).
    순수 계산(three.js 없음) — 브라우저 장면(scene_auto.mjs)과 Node 점검(auto_check.mjs)이 같은 함수를 쓴다.
    원칙(그래픽 약속 1 · 5절): ① 결과는 엔진 그대로(점수 · 주자 · 아웃) ② 같은 (씨앗, n) = 같은 대본(꾸밈은 rnd(씨앗, n, 쓰임)) ③ 엔진에 없는 방향(ang)은 영역(pos) 안에서 짓고,
@@ -131,16 +131,17 @@ export function context(game, n, me, opp, pOver = null) {
   const clubs = [(T[0] && T[0].club) || (me && me.team) || '원정', (T[1] && T[1].club) || (opp && opp.team) || '홈'];   /* 엔진 teams[].club(P1-4)이 먼저 */
   const batE = (T[off].bats || []).find((b) => b.name === p.bat) || {}, pitE = (T[def].pitchers || []).find((x) => x.name === p.pit) || {};
   const D = { P: p.pit }; for (const b of T[def].bats || []) if (b.pos && b.pos !== 'DH') D[b.pos] = b.name;
-  let ab = 0, h = 0, pc = 0; const line = [[], []], hits = [0, 0];
+  let ab = 0, h = 0, pc = 0, pa = 0; const line = [[], []], hits = [0, 0];
   for (let i = 0; i < n; i++) { const q = P[i]; if (!('bat' in q)) continue; const s = q.h === 'T' ? 0 : 1;
-    if (q.bat === p.bat) { if (!['BB', 'HBP'].includes(q.ev) && !q.sf) ab++; if (['1B', '2B', '3B', 'HR'].includes(q.ev)) h++; }
-    if (q.pit === p.pit) pc += q.pc || 0; if (['1B', '2B', '3B', 'HR'].includes(q.ev)) hits[s]++;
+    /* 12-10: 같은 공격 차례(초 · 말)만 — 양 팀에 같은 이름 카드가 있으면 상대 팀 기록까지 합쳐지던 것 */
+    if (q.bat === p.bat && q.h === p.h) { pa++; if (!['BB', 'HBP'].includes(q.ev) && !q.sf) ab++; if (['1B', '2B', '3B', 'HR'].includes(q.ev)) h++; }
+    if (q.pit === p.pit && q.h === p.h) pc += q.pc || 0; if (['1B', '2B', '3B', 'HR'].includes(q.ev)) hits[s]++;
     const r = (q.s1 ? q.s1[s] : 0) - (q.s0 ? q.s0[s] : 0); line[s][q.i - 1] = (line[s][q.i - 1] || 0) + Math.max(0, r); }
   for (let i = 1; i <= p.i; i++) { if (line[0][i - 1] == null) line[0][i - 1] = 0; if (i < p.i || off === 1) { if (line[1][i - 1] == null) line[1][i - 1] = 0; } }
   if (off === 0) line[1].length = Math.min(line[1].length, p.i - 1);
   const last = P.slice(n + 1).every((q) => !('bat' in q) && !['sb', 'cs'].includes(q.ev)), gameEnd = last && (p.o1 >= 3 || !!p.walkoff || (p.h === 'B' && p.s1 && p.s1[1] > p.s1[0]));
   return { off, def, clubs, inn: { i: p.i, h: p.h, label: `${p.i}회${p.h === 'T' ? '초' : '말'}` }, o0: p.o0, o1: p.o1, b0: p.b0, b1: p.b1, s0: p.s0, s1: p.s1, rbi: p.rbi || 0, scored: p.scored || [], dp: !!p.dp, sf: !!p.sf, walkoff: !!p.walkoff, gameEnd, li: p.li ?? 1, wp: [p.wp0 ?? 0.5, p.wp1 ?? 0.5],
-    bat: { card: p.bat, name: short(p.bat), hand: batE.hand || '우', side: batSide(batE.hand, pitE.hand), pos: batE.pos || '', slot: p.slot || batE.slot || 0, club: clubs[off], ab, h },
+    bat: { card: p.bat, name: short(p.bat), hand: batE.hand || '우', side: batSide(batE.hand, pitE.hand), pos: batE.pos || '', slot: p.slot || batE.slot || 0, club: clubs[off], ab, h, pa },
     pit: { card: p.pit, name: short(p.pit), hand: pitE.hand || '우', side: pitE.hand === '좌' ? 'L' : 'R', role: pitE.role || '', club: clubs[def], pcBefore: Math.round(pc) },
     defense: D, board: { line, hits, final: game.score } };
 }
@@ -148,8 +149,10 @@ export function context(game, n, me, opp, pOver = null) {
 /* 스킬 — 컷인은 상황 · 상대만(켜진 까닭과 함께) · 상시는 칩만(12-04 사용자 규칙) · '공마다'는 그리지 않음 */
 const ICON_KEY = (role, nm) => role + '|' + String(nm).replace(/\(.*?\)/g, '').replace(/\s/g, '');
 function skillsOf(game, p, C, heroCard) {
-  const roleOf = (side, who) => ((game.teams[side].bats || []).some((b) => b.name === who) ? '타' : '투');
-  const textOf = (side, who, sk) => { const L = [...(game.teams[side].bats || []), ...(game.teams[side].pitchers || [])].find((x) => x.name === who); const s = L && (L.skills || []).find((x) => x.name === sk); return s ? s.text : ''; };
+  /* 12-10: 엔진이 시리즈 2 ~ 5차전엔 teams 를 안 줌(콘텐츠 방 알림) → 없어도 멈추지 않게(역할은 '투' · 효과 글은 빈칸으로) */
+  const TM = (side) => ((game.teams || [])[side]) || {};
+  const roleOf = (side, who) => ((TM(side).bats || []).some((b) => b.name === who) ? '타' : '투');
+  const textOf = (side, who, sk) => { const L = [...(TM(side).bats || []), ...(TM(side).pitchers || [])].find((x) => x.name === who); const s = L && (L.skills || []).find((x) => x.name === sk); return s ? s.text : ''; };
   const all = (p.skills || []).filter((s) => s.kind === '상황' || s.kind === '상대');
   const flip = new Set((p.cf || []).filter((c) => c.flip).map((c) => c.who + '|' + c.skill));
   const goodFor = (s) => (['1b', '2b', 'hr', 'bb'].includes(C.kind) ? s.side === C.off : s.side === C.def);
@@ -639,7 +642,7 @@ function textPlan(P, p) {
   const sit = `${C.inn.label} ${C.o0}사 ${basesText(C.b0)}`;
   const steal = P.kind === 'sb';
   return { big, sub: sub2, cap, board, sit, title: steal ? `${sit} — ${short(p.runner)} 2루 도루 시도` : `${sit} — ${C.bat.name} vs ${C.pit.name}`, runSub: steal ? `1루 주자 · ${C.inn.label} ${C.o0}사` : '', catSub: steal ? `포수 · 팝 타임 ${(P.T.ARR1 - P.T.CATCH).toFixed(2)}초` : '', wpLabel: `${C.clubs[0]} 승리 확률`, li: C.li >= 2 ? `⚡ 승부처 · 중요도 ${C.li.toFixed(1)}` : C.li >= 1.2 && (C.b0[1] || C.b0[2]) ? `⚡ 득점권 · 중요도 ${C.li.toFixed(1)}` : '',
-    batSub: `${C.bat.slot}번 · ${POS_KO[C.bat.pos] || C.bat.pos} · 오늘 ${C.bat.ab}타수 ${C.bat.h}안타`, pitSub: `${C.pit.role === 'SP' ? '선발' : C.pit.role === 'CP' ? '마무리' : '불펜'} · ${C.inn.i}회 · 투구 수 ${C.pit.pcBefore}`,
+    batSub: `${C.bat.slot}번 · ${POS_KO[C.bat.pos] || C.bat.pos} · ${C.bat.pa ? `오늘 ${C.bat.ab}타수 ${C.bat.h}안타` : '오늘 첫 타석'}`, pitSub: `${C.pit.role === 'SP' ? '선발' : C.pit.role === 'CP' ? '마무리' : '불펜'} · ${C.inn.i}회 · 투구 수 ${C.pit.pcBefore}`,
     gameEnd: C.gameEnd ? `${sc(C.s1)}${C.s1[0] !== C.s1[1] ? ' · ' + (C.s1[0] > C.s1[1] ? C.clubs[0] : C.clubs[1]) + ' 승리' : ''}` : '' };
 }
 

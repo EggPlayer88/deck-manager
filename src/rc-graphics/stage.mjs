@@ -142,16 +142,17 @@ function stateAt(g, upto) {
   }
   return s;
 }
-function batLine(P, upto, bat) {
-  var ab = 0, h = 0, hr = 0, rbi = 0, pa = 0;
-  for (var k = 0; k < Math.min(upto, P.length); k++) { var x = P[k]; if (x.bat !== bat) continue; pa++;
+/* 12-10: side = 그 선수의 팀(0 = 초에 공격) — 같은 공격 차례만 셈(양 팀에 같은 이름 카드가 있으면 상대 기록까지 합쳐지던 것) */
+function batLine(P, upto, bat, side) {
+  var ab = 0, h = 0, hr = 0, rbi = 0, pa = 0, hh = side === 1 ? "B" : "T";
+  for (var k = 0; k < Math.min(upto, P.length); k++) { var x = P[k]; if (x.bat !== bat || x.h !== hh) continue; pa++;
     if (x.ev !== "BB" && x.ev !== "HBP" && !x.sf) ab++; if (/^(1B|2B|3B|HR)$/.test(x.ev)) h++; if (x.ev === "HR") hr++; rbi += x.rbi || 0; }
   if (!pa) return "오늘 첫 타석";
   return "오늘 " + ab + "타수 " + h + "안타" + (hr ? " · " + hr + "홈런" : "") + (rbi ? " · " + rbi + "타점" : "");
 }
-function pitLine(P, upto, pit) {
-  var outs = 0, r = 0, kk = 0, bf = 0;
-  for (var k = 0; k < Math.min(upto, P.length); k++) { var x = P[k]; if (x.pit !== pit || !x.bat) continue; bf++;
+function pitLine(P, upto, pit, side) {
+  var outs = 0, r = 0, kk = 0, bf = 0, hh = side === 1 ? "T" : "B";   /* 그 팀 투수는 상대가 공격할 때 던짐 */
+  for (var k = 0; k < Math.min(upto, P.length); k++) { var x = P[k]; if (x.pit !== pit || !x.bat || x.h !== hh) continue; bf++;
     outs += Math.max(0, (x.o1 || 0) - (x.o0 || 0)); var side = x.h === "T" ? 0 : 1; r += Math.max(0, ((x.s1 || [0, 0])[side] || 0) - ((x.s0 || [0, 0])[side] || 0)); if (x.ev === "K") kk++; }
   if (!bf) return "이번 경기 투구 전";
   var whole = Math.floor(outs / 3), fr = ["", "⅓", "⅔"][outs % 3], ip = (whole || !fr ? String(whole) : "") + fr;   /* 0⅔ → ⅔ */
@@ -291,15 +292,15 @@ export function mountStage(el, opts) {
       res.innerHTML = '<span class="rcs-big mid">선발 맞대결</span><div class="rcs-sub">' + esc(nm((g.sp || [])[0]) + " vs " + nm((g.sp || [])[1])) + "</div>"; wp.style.display = "none"; note.textContent = "";
     } else if (upto >= P.length) {
       var dec = g.dec || {}, win = (s1.sc[0] > s1.sc[1]) ? 0 : (s1.sc[1] > s1.sc[0]) ? 1 : -1;
-      setPerson(0, s1.pit[0], "투수", pitLine(P, upto, s1.pit[0]), []); setPerson(1, s1.pit[1], "투수", pitLine(P, upto, s1.pit[1]), []);
+      setPerson(0, s1.pit[0], "투수", pitLine(P, upto, s1.pit[0], 0), []); setPerson(1, s1.pit[1], "투수", pitLine(P, upto, s1.pit[1], 1), []);
       res.innerHTML = '<span class="rcs-big ' + (win === 0 ? "go" : win === 1 ? "bad" : "mid") + '">' + (win === 0 ? "승리!" : win === 1 ? "패배" : "무승부") + '</span><div class="rcs-sub">경기 끝' + (dec.W ? " · 승 " + esc(nm(dec.W)) : "") + (dec.S ? " · 세 " + esc(nm(dec.S)) : "") + "</div>"; wp.style.display = "none";
     } else {
       var batC = x && x.bat ? x.bat : null, pitC = s1.pit[defSide];
       var chips = function (sd) { return ((x && x.skills) || []).filter(function (k) { return k.kind !== "상시" && k.side === sd; }); };
-      if (batC) setPerson(offSide, batC, (x.slot ? x.slot + "번 · " : "") + "타자", batLine(P, upto, batC), chips(offSide));
+      if (batC) setPerson(offSide, batC, (x.slot ? x.slot + "번 · " : "") + "타자", batLine(P, upto, batC, offSide), chips(offSide));
       else { var nx = null; for (var q = upto; q < P.length; q++) if (P[q].bat) { nx = P[q]; break; }
-        if (nx && nx.h === s1.h && nx.i === s1.i) setPerson(offSide, nx.bat, "다음 타자" + (nx.slot ? " · " + nx.slot + "번" : ""), batLine(P, upto, nx.bat), []); else setPerson(offSide, null, "공격", "", []); }
-      setPerson(defSide, pitC, "투수", pitLine(P, upto, pitC), chips(defSide));
+        if (nx && nx.h === s1.h && nx.i === s1.i) setPerson(offSide, nx.bat, "다음 타자" + (nx.slot ? " · " + nx.slot + "번" : ""), batLine(P, upto, nx.bat, offSide), []); else setPerson(offSide, null, "공격", "", []); }
+      setPerson(defSide, pitC, "투수", pitLine(P, upto, pitC, defSide), chips(defSide));
       var R = resultText(x, meSide);
       res.innerHTML = R ? '<span class="rcs-big ' + R.cls + (animate && !rm && !(x && x.bat && /^(1B|2B|3B|HR|GO|FO|LO|PO|E)$/.test(x.ev)) ? " in" : "") + '">' + esc(R.big) + "</span>" + (R.sub ? '<div class="rcs-sub">' + esc(R.sub) + "</div>" : "") : "";
       if (x && x.bat && typeof x.wp0 === "number") { var a = Math.round(x.wp0 * 100), b = Math.round(x.wp1 * 100), d = b - a;
