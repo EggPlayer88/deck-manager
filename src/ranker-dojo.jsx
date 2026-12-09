@@ -13,7 +13,7 @@ import {
   RC, DOJO_KEYS, dojoShort, dojoName, TEAM_COLOR, RC_LG, rcDay, gameR, seriesState, seriesFlags, clearProb, clearToday, snapHash,
   EV_KO, POS_SHORT, pName, pCard, skName, playText, baseText, innText, gameSummary, seriesMvp, seriesTurn, ipText, batCalc, pitCalc, pythag,
   rcEmpty, dojoStatus, clearedCount, triesLeft, dayStreak, ACH, ACH_BY, ACH_GROUP, RARE_COLOR, achProgress, nextDojo, oddsWord, pct, f3, f2, alwaysOf,
-  DOJO_RANK, engineRank, spRotation, seriesTop, rcGate, RC_CAP, vidGame, rosterOf, skillWorth
+  DOJO_RANK, engineRank, spRotation, seriesTop, rcGate, RC_CAP, vidGame, rosterOf, skillWorth, manyAwards
 } from "./ranker-dojo-data.js";
 import { RC_ENGINE, rcPing, rcOdds, rcSeries, rcOne, rcMany, newSeed, loadDojoList, oddsGet, oddsSet, rcLoad, rcCommit, rcMyAccount } from "./ranker-dojo-api.js";
 import { saveShareCard } from "./ranker-dojo-share.js";
@@ -133,6 +133,11 @@ var CSS = [
   ".rcd-gv-hl{display:flex;flex-direction:column;gap:3px;margin-top:8px;max-height:150px;overflow-y:auto}.rcd-gv-hl button{display:flex;gap:8px;align-items:center;justify-content:space-between;font:inherit;font-size:12px;text-align:left;padding:4px 8px;border-radius:8px;border:1px solid transparent;background:transparent;color:var(--t1);cursor:pointer}",
   ".rcd-gv-hl button:hover{background:var(--inner)}.rcd-gv-hl button[aria-pressed=true]{border-color:var(--acc);background:var(--ta)}.rcd-gv-hl button span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
   "@media (max-width:1180px){.rcd-gvs{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.rcd-gvs .rcd-scroll{grid-column:1/-1}.rcd-gv{grid-template-columns:minmax(0,1fr)}.rcd-gv-side{position:static;order:-1;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start}.rcd-gv-main .rcd-feed{height:auto;max-height:620px}}",
+  /* 100경기 분석 — 어워드 · 약한 고리(12-10) */
+  ".rcd-aw{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.rcd-awc{display:flex;gap:9px;align-items:center;background:var(--inner);border:1px solid var(--bd);border-radius:10px;padding:7px 9px;min-width:0}",
+  ".rcd-awc .ic{font-size:21px;line-height:1;flex:none}.rcd-awc small{display:block;font-size:10.5px;color:var(--t2);font-weight:800;letter-spacing:.3px}.rcd-awc b{display:block;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
+  ".rcd-awc .v{display:block;font-size:12px;color:var(--acc);font-weight:800}.rcd-awc .s{display:block;font-size:11px;color:var(--td)}.rcd-awc.mvp{grid-column:1/-1;border-color:var(--acc);background:var(--ta)}.rcd-awc.mvp .ic{font-size:26px}.rcd-awc.mvp b{font-size:16px}",
+  ".rcd-wk{display:grid;grid-template-columns:44px minmax(0,1fr);gap:10px;align-items:center;background:var(--inner);border:1px solid var(--bd);border-left:3px solid var(--rc-bad);border-radius:10px;padding:8px 10px}.rcd-wk .tg{font-size:12px;font-weight:900;color:var(--t2)}",
   /* 기록 › 최근 경기(12-09) */
   ".rcd-rg{border:1px solid var(--bd);border-radius:12px;background:var(--inner);padding:8px 10px}.rcd-rg .hd{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px;margin-bottom:4px}",
   ".rcd-rgl{display:grid;grid-template-columns:46px 28px 62px minmax(0,1fr) 38px;gap:8px;align-items:center;font-size:12.5px;padding:3px 0;border-top:1px dashed var(--bd)}.rcd-rgl:first-of-type{border-top:none}",
@@ -1321,6 +1326,7 @@ function DojoMain(p) {
     var W = 420, H = 150;
     var bats = Object.keys(r.batters || {}).map(function (k) { return Object.assign({ name: k }, r.batters[k]); });
     var pits = Object.keys(r.pitchers || {}).map(function (k) { return Object.assign({ name: k }, r.pitchers[k]); });
+    var aw = manyAwards(r, deck);   /* 🏆 어워드 · 🔧 약한 고리 · ✨ 진기록(12-10 — '자주 켜진 내 스킬' 대신) */
     return (<div className="rcd-stack">
       <div className="rcd-card">
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
@@ -1339,14 +1345,31 @@ function DojoMain(p) {
               {k % 2 === 0 ? <text x={x + bw / 2 - 1} y="136" fill="var(--td)" fontSize="10" textAnchor="middle" fontFamily="var(--m)">{k > 0 ? "+" + k : k}</text> : null}</g>);
           })}<text x="14" y="148" fill="var(--td)" fontSize="10">{"← 진 점수 차"}</text><text x={W - 14} y="148" fill="var(--td)" fontSize="10" textAnchor="end">{"이긴 점수 차 →"}</text></svg>
         </div>
-        <div className="rcd-card"><h3>{"자주 켜진 내 스킬"}<small>{n + "경기 동안 켜진 타석 수"}</small></h3>
-          <div className="rcd-stack" style={{ gap: 5 }}>{(r.skills || []).slice(0, 10).map(function (s, i) {
-            var mx2 = (r.skills[0] && r.skills[0].n) || 1;
-            return (<div key={i} style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) 90px 46px", gap: 8, alignItems: "center", fontSize: 12.5 }}>
-              <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}><b>{skName(s.skill)}</b> <span className="rcd-mut">{nm(s.who)}</span></span>
-              <div className="rcd-bar"><i style={{ width: (s.n / mx2) * 100 + "%" }} /></div><span className="rcd-num" style={{ textAlign: "right" }}>{Math.round(s.n)}</span></div>);
-          })}</div>
-          <div className="rcd-dim" style={{ fontSize: 11, marginTop: 8 }}>{"막대 = " + n + "경기 동안 그 스킬이 켜진 타석 수"}</div>
+        <div className="rcd-card"><h3>{"🏆 " + n + "경기 어워드"}<small>{"이 상대와 " + n + "경기 — 시즌처럼"}</small></h3>
+          {aw.awards.length ? <div className="rcd-aw">{aw.awards.map(function (x) {
+            return (<div key={x.k} className={"rcd-awc" + (x.k === "mvp" ? " mvp" : "")}>
+              <span className="ic" aria-hidden="true">{x.icon}</span>
+              <div style={{ minWidth: 0 }}><small>{x.t}</small><b>{nm(x.who)}</b><span className="v rcd-num">{x.v}</span>{x.sub ? <span className="s">{x.sub}</span> : null}</div></div>);
+          })}</div> : <div className="rcd-mut" style={{ fontSize: 13 }}>{"기록이 모자라요"}</div>}
+        </div>
+      </div>
+      <div className="rcd-grid rcd-g2">
+        <div className="rcd-card"><h3>{"🔧 약한 고리"}<small>{"이 상대에게 가장 아쉬웠던 자리 — 바꿔 보고 다시 " + n + "경기"}</small></h3>
+          {aw.weak.length ? <div className="rcd-stack" style={{ gap: 8 }}>{aw.weak.map(function (x) {
+            return (<div key={x.k} className="rcd-wk">
+              <span className="tg">{x.t}</span>
+              <div style={{ minWidth: 0 }}>{x.who && x.k !== "pen" ? <b>{nm(x.who)}</b> : null}{x.pos ? <span className="rcd-dim">{" " + (POS_SHORT[x.pos] || x.pos)}</span> : null}
+                <div className="rcd-num" style={{ fontSize: 12.5 }}><span style={{ color: "var(--rc-bad)", fontWeight: 800 }}>{x.v}</span><span className="rcd-dim">{x.ref ? " · " + x.ref : ""}</span></div>
+                {x.k === "pen" && x.worst ? <div className="rcd-dim" style={{ fontSize: 11.5 }}>{x.worst + " — " + nm(x.who)}</div> : null}</div></div>);
+          })}{p.onGoLineup ? <button type="button" className="rcd-btn g sm" style={{ alignSelf: "flex-start" }} onClick={p.onGoLineup}>{"라인업에서 바꾸기 ›"}</button> : null}</div>
+            : <div className="rcd-mut" style={{ fontSize: 13 }}>{"기록이 모자라요"}</div>}
+        </div>
+        <div className="rcd-card"><h3>{"✨ 진기록"}<small>{n + "경기 동안 나온 드문 장면"}</small></h3>
+          {aw.rare.length ? <div className="rcd-stack" style={{ gap: 6 }}>{aw.rare.map(function (x) {
+            return (<div key={x.kind} style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) auto", gap: 8, alignItems: "baseline", fontSize: 13 }}>
+              <span><b>{x.kind}</b>{x.who.length ? <span className="rcd-mut">{" — " + x.who.slice(0, 4).map(function (w) { return nm(w[0]) + (w[1] > 1 ? " " + w[1] : ""); }).join(" · ") + (x.who.length > 4 ? " 외" : "")}</span> : null}</span>
+              <b className="rcd-num" style={{ color: "var(--acc)" }}>{"×" + x.n}</b></div>);
+          })}</div> : <div className="rcd-mut" style={{ fontSize: 13, lineHeight: 1.6 }}>{"이번 " + n + "경기엔 진기록이 없었어요 — 완봉 · 사이클링 히트 · 만루홈런 · 15탈삼진 · 큰 역전승 같은 장면이 나오면 여기 모여요"}</div>}
         </div>
       </div>
       <div className="rcd-card"><h3>{"타자 합계"}<small>{n + "경기"}</small></h3>
@@ -1371,7 +1394,6 @@ function DojoMain(p) {
           ["k", "삼진", function (x) { return x.k; }, function (x) { return x.k; }],
           ["bb", "볼넷", function (x) { return x.bb; }, function (x) { return x.bb; }],
           ["hr", "피홈런", function (x) { return x.hr; }, function (x) { return x.hr; }]]} />
-        {(r.rare || []).length ? <div style={{ marginTop: 10, fontSize: 12.5 }}>{"🦄 드문 기록: "}{r.rare.slice(0, 8).map(function (x, i) { return <span key={i} className="rcd-chip" style={{ marginRight: 4 }}>{x.kind + ((x.who || []).length ? " · " + x.who.map(nm).join(", ") : "")}</span>; })}</div> : null}
       </div>
     </div>);
   }

@@ -310,6 +310,56 @@ function trimVid(s) {
 }
 var hlOf = function (g) { var h = g && g.hl && g.hl[0]; return h ? { t: h.t, h: h.h, d: h.d } : null; };
 
+/* ── 100경기 분석 — 어워드 · 약한 고리 · 진기록 (12-10 사용자: '자주 켜진 내 스킬'은 유용하지 않음 → 유용하고 재밌는 것) ──
+   엔진 many 응답(타자 · 투수 합계 · 드문 기록)만으로. 규정: 타자 = 경기 수 × 2 타석 이상(라인업 9명은 약 4배), 선발 = 경기 수 ÷ 10 선발 이상,
+   불펜 = 선발 없이 경기 수 × 0.2 이닝 이상. deck(엔진 입력 덱)은 자리(포지션) · 선발 번호 표시에만 */
+export function manyAwards(r, deck) {
+  r = r || {}; var n = r.n || 100;
+  var bats = Object.keys(r.batters || {}).map(function (k) { return Object.assign({ name: k }, r.batters[k]); });
+  var pits = Object.keys(r.pitchers || {}).map(function (k) { return Object.assign({ name: k }, r.pitchers[k]); });
+  var posOf = {}; ((deck && deck.batters) || []).forEach(function (b) { posOf[b.name] = b.pos || b.slot || ""; });
+  var spOf = {}; ((deck && deck.sp) || []).forEach(function (p) { spOf[p.name] = p.slot || ""; });
+  var reg = bats.filter(function (b) { return (b.PA || 0) >= 2 * n; });
+  var top = function (arr, f, g) { return arr.slice().sort(function (a, b) { return (f(b) - f(a)) || (g ? g(b) - g(a) : 0); })[0] || null; };
+  var ops = function (b) { return b.OPS || 0; };
+  var sum = function (arr, k) { return arr.reduce(function (a, x) { return a + (x[k] || 0); }, 0); };
+  var tPA = sum(bats, "PA"), tAB = sum(bats, "AB"), tH = sum(bats, "H");
+  var teamOps = tPA && tAB ? (tH + sum(bats, "BB") + sum(bats, "HBP")) / tPA + (tH + sum(bats, "2B") + 2 * sum(bats, "3B") + 3 * sum(bats, "HR")) / tAB : null;
+  var era = function (arr) { var o = sum(arr, "outs"); return o ? sum(arr, "er") * 27 / o : null; };
+  var sps = pits.filter(function (p) { return (p.GS || 0) >= Math.max(1, Math.round(n / 10)); });
+  var rps = pits.filter(function (p) { return !(p.GS > 0) && (p.outs || 0) >= Math.max(9, Math.round(n * 0.6)); });
+  var pen = pits.filter(function (p) { return !(p.GS > 0); });
+  var aw = [];
+  var mvp = top(reg, ops, function (b) { return b.PA || 0; }); if (mvp) aw.push({ k: "mvp", icon: "👑", t: "MVP", who: mvp.name, v: "OPS " + mvp.OPS.toFixed(3).replace(/^0/, ""), sub: (mvp.HR || 0) + "홈런 · " + (mvp.RBI || 0) + "타점" });
+  var hr = top(bats, function (b) { return b.HR || 0; }, ops); if (hr && hr.HR) aw.push({ k: "hr", icon: "💣", t: "홈런왕", who: hr.name, v: hr.HR + "홈런", sub: "OPS " + hr.OPS.toFixed(3).replace(/^0/, "") });
+  var avg = top(reg, function (b) { return b.AVG || 0; }, ops); if (avg) aw.push({ k: "avg", icon: "🎯", t: "타격왕", who: avg.name, v: "타율 " + avg.AVG.toFixed(3).replace(/^0/, ""), sub: (avg.H || 0) + "안타" });
+  var rbi = top(bats, function (b) { return b.RBI || 0; }, ops); if (rbi && rbi.RBI) aw.push({ k: "rbi", icon: "🏹", t: "타점왕", who: rbi.name, v: rbi.RBI + "타점", sub: (rbi.HR || 0) + "홈런" });
+  var sb = top(bats, function (b) { return b.SB || 0; }, ops); if (sb && sb.SB) aw.push({ k: "sb", icon: "💨", t: "도루왕", who: sb.name, v: sb.SB + "도루", sub: "" });
+  var kk = top(pits, function (p) { return p.k || 0; }, function (p) { return p.outs || 0; }); if (kk && kk.k) aw.push({ k: "k", icon: "🔥", t: "탈삼진왕", who: kk.name, v: kk.k + "삼진", sub: ipTxt(kk.outs) + "이닝" });
+  var ace = sps.slice().sort(function (a, b) { return (a.ERA - b.ERA) || (b.outs - a.outs); })[0]; if (ace) aw.push({ k: "ace", icon: "🛡️", t: "에이스", who: ace.name, v: "평균자책 " + ace.ERA.toFixed(2), sub: (ace.GS || 0) + "선발 · " + ipTxt(ace.outs) + "이닝" });
+  var cl = rps.slice().sort(function (a, b) { return (a.ERA - b.ERA) || (b.outs - a.outs); })[0]; if (cl) aw.push({ k: "pen", icon: "🔒", t: "불펜 MVP", who: cl.name, v: "평균자책 " + cl.ERA.toFixed(2), sub: (cl.G || 0) + "경기 · " + ipTxt(cl.outs) + "이닝" });
+  /* 한 선수가 여러 상이면 한 칸으로 — 'n관왕' */
+  var byWho = {}, merged = [];
+  aw.forEach(function (x) { var m = byWho[x.who]; if (m) { m.ts.push(x.t); m.vs.push(x.v); } else { m = byWho[x.who] = { k: x.k, icon: x.icon, who: x.who, ts: [x.t], vs: [x.v], sub: x.sub }; merged.push(m); } });
+  aw = merged.map(function (m) { return { k: m.k, icon: m.icon, who: m.who, t: m.ts.length > 1 ? m.ts.length + "관왕 · " + m.ts.join(" · ") : m.ts[0], v: m.vs.join(" · "), sub: m.ts.length > 1 ? "" : m.sub, multi: m.ts.length }; });
+  /* 약한 고리 — 규정 타자 OPS 꼴찌 · 선발 평균자책 꼴찌 · 불펜 전체(가장 많이 맞은 투수) */
+  var weak = [];
+  var wb = reg.slice().sort(function (a, b) { return ops(a) - ops(b); })[0];
+  if (wb && teamOps !== null && reg.length >= 3) weak.push({ k: "bat", t: "타선", who: wb.name, pos: posOf[wb.name] || "", v: "OPS " + wb.OPS.toFixed(3).replace(/^0/, ""), ref: "팀 " + teamOps.toFixed(3).replace(/^0/, ""), gap: ops(wb) - teamOps });
+  var spEra = era(sps), ws = sps.slice().sort(function (a, b) { return (b.ERA - a.ERA) || (a.outs - b.outs); })[0];
+  if (ws && spEra !== null && sps.length >= 2) weak.push({ k: "sp", t: "선발", who: ws.name, pos: spOf[ws.name] || "", v: "평균자책 " + ws.ERA.toFixed(2), ref: "선발 평균 " + spEra.toFixed(2), gap: spEra - ws.ERA });
+  var penEra = era(pen), wr = rps.slice().sort(function (a, b) { return (b.ERA - a.ERA) || (a.outs - b.outs); })[0];
+  if (penEra !== null && pen.length) weak.push({ k: "pen", t: "불펜", who: wr ? wr.name : "", pos: "", v: "불펜 평균자책 " + penEra.toFixed(2), ref: spEra !== null ? "선발 " + spEra.toFixed(2) : "", gap: spEra !== null ? spEra - penEra : 0, worst: wr ? "가장 많이 맞은 " + wr.ERA.toFixed(2) : "" });
+  /* 진기록 — 종류마다 몇 번 · 누가 */
+  var rare = {}, order = [];
+  (r.rare || []).forEach(function (x) {
+    var k = x.kind || "기록"; if (!rare[k]) { rare[k] = { kind: k, n: 0, who: {} }; order.push(k); }
+    rare[k].n++; (x.who || []).forEach(function (w) { rare[k].who[w] = (rare[k].who[w] || 0) + 1; });
+  });
+  return { n: n, awards: aw, weak: weak, teamOps: teamOps, spEra: spEra, rare: order.map(function (k) { var o = rare[k]; return { kind: k, n: o.n, who: Object.keys(o.who).sort(function (a, b) { return o.who[b] - o.who[a]; }).map(function (w) { return [w, o.who[w]]; }) }; }) };
+}
+var ipTxt = function (outs) { outs = outs || 0; return Math.floor(outs / 3) + (outs % 3 ? "." + (outs % 3) : ""); };
+
 /* 시리즈 MVP — 내 선수 WPA(승리 확률을 얼마나 올렸나) 합이 가장 큰 선수. 같은 시리즈 타격 · 투구 한 줄도 */
 export function seriesMvp(games) {
   var t = {};

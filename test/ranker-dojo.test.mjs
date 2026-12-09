@@ -7,7 +7,7 @@ import {
   RC, DOJO_KEYS, DOJO_RANK, rcDay, gameR, seriesState, seriesFlags, clearProb, clearToday, engineRank, snapHash, playText, baseText, pName, pCard, skName,
   gameSummary, seriesMvp, seriesTurn, spRotation, seriesTop, batCalc, pitCalc, pythag, ipText, rcEmpty, rcNormalize, applyRun, dojoStatus, clearedCount, triesLeft,
   dayStreak, ACH, ACH_BY, ACH_GROUP, achProgress, nextDojo, oddsWord, alwaysOf, isIn100, isStrongOpp,
-  RC_CAP, rcTotAtRank, rcCapOf, rcGate, vidOf, vidGame, rosterOf, skillWorth
+  RC_CAP, rcTotAtRank, rcCapOf, rcGate, vidOf, vidGame, rosterOf, skillWorth, manyAwards
 } from '../src/ranker-dojo-data.js';
 import { context as gfxContext } from '../src/rc-graphics/play_plan.mjs';
 
@@ -368,6 +368,16 @@ console.log('\n[9. 12-09 개선 — 승부 스킬 값어치 · 기록 명장면 
   }
   ok('연습 1경기 기록 — 새것이 앞 · 명장면 글 · 🎬 묶음은 최근 ' + RC.keepVid + '경기만', st.ones.length === RC.keepVid + 2 && st.ones[0].id === 'o-' + (RC.keepVid + 1) && !!st.ones[0].hl
     && st.ones.filter((x) => x.vid && x.ros).length === RC.keepVid && !st.ones[RC.keepVid].vid && !!st.ones[RC.keepVid].hl && st.practice.one === RC.keepVid + 2);
+  // 100경기 분석 — 어워드(한 선수 여러 상은 'n관왕' 한 칸) · 약한 고리 · 진기록 묶음
+  const B2 = (PA, AB, H, HR, RBI, SB, BB, OPS, AVG) => ({ PA, AB, H, '2B': 0, '3B': 0, HR, RBI, SB, BB, HBP: 0, K: 0, OPS, AVG });
+  const m100 = { n: 100, batters: { 'A x': B2(420, 380, 130, 40, 110, 2, 40, 1.05, 0.342), 'B y': B2(410, 370, 100, 10, 60, 12, 40, 0.75, 0.27), 'C z': B2(400, 380, 80, 5, 40, 0, 20, 0.52, 0.211), 'D w': B2(30, 28, 5, 0, 1, 0, 2, 0.4, 0.18) },
+    pitchers: { 'P1 a': { G: 20, GS: 20, outs: 390, er: 30, k: 150, ERA: 2.08 }, 'P2 b': { G: 20, GS: 20, outs: 360, er: 60, k: 120, ERA: 4.5 }, 'R1 c': { G: 60, GS: 0, outs: 180, er: 20, k: 70, ERA: 3.0 } },
+    rare: [{ kind: '완봉', who: ['P1 a'] }, { kind: '완봉', who: ['P1 a'] }, { kind: '사이클링 히트', who: ['B y'] }] };
+  const mA = manyAwards(m100, { batters: [{ name: 'C z', pos: '2B' }], sp: [{ name: 'P2 b', slot: 'SP2' }] });
+  ok('100경기 어워드 — A 가 MVP · 홈런왕 · 타격왕 · 타점왕 = 4관왕 한 칸 · 도루왕 B · 탈삼진왕 · 에이스 P1 은 2관왕', mA.awards[0].who === 'A x' && mA.awards[0].multi === 4 && /^4관왕/.test(mA.awards[0].t)
+    && mA.awards.some((x) => x.who === 'B y' && x.t === '도루왕') && mA.awards.some((x) => x.who === 'P1 a' && x.multi === 2), mA.awards.map((x) => x.t + ':' + x.who));
+  ok('약한 고리 — 규정 타석 OPS 꼴찌(자리) · 선발 평균자책 꼴찌(번호) · 불펜 / 진기록은 종류마다 몇 번 · 누가', mA.weak[0].who === 'C z' && mA.weak[0].pos === '2B' && mA.weak[1].who === 'P2 b' && mA.weak[1].pos === 'SP2'
+    && mA.weak[2].k === 'pen' && mA.rare[0].kind === '완봉' && mA.rare[0].n === 2 && mA.rare[0].who[0].join() === 'P1 a,2', [mA.weak, mA.rare]);
   // 화면 연결
   const dm = read('src/deck-manager.jsx'), ui = read('src/ranker-dojo.jsx');
   ok('라인업 위 — 가중치 세 줄(WeightRows) · 도장깨기 단추(볼 수 있는 사람만, 아니면 in100)', /<WeightRows w=\{wNow\} sp=\{wSp\} rp=\{wRp\}/.test(dm) && /var dojoBtnOn=rcVisible\(isAdmin\);/.test(dm)
