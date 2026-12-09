@@ -1335,6 +1335,18 @@ var RP_SLOTS = ["RP1","RP2","RP3","RP4","RP5","RP6"];
    RP_SLOTS 는 기본 6자리로 남긴다(덱 연구소처럼 중계 6명 고정인 곳). 라인업은 편성에서 인원을 읽어 rpSlotsOf · bnSlotsOf 로 자리를 정한다 */
 var RP_ALL = ["RP1","RP2","RP3","RP4","RP5","RP6","RP7","RP8"];
 var BN_ALL = ["BN1","BN2","BN3","BN4","BN5","BN6","BN7","BN8"];
+/* 라인업에서 지금 쓰는 자리 이름 — 승리조1 같은 옛 칸은 빼고 본다 (고르기 창 맞바꾸기 · '지금' 표시, 2026-12-09) */
+var LINEUP_SLOTS_NOW = BAT_SLOTS.concat(SP_SLOTS, RP_ALL, ["CP"], BN_ALL);
+function isLineupSlotNow(s) { return LINEUP_SLOTS_NOW.indexOf(s) >= 0; }
+/* 이 선수가 이 자리에 설 수 있나 — 투수 자리는 투수, 지명 · 후보는 타자, 수비 자리는 그 포지션 타자 */
+function canStandAt(pl, s) {
+  if (!pl) return false;
+  if (SP_SLOTS.indexOf(s) >= 0 || RP_ALL.indexOf(s) >= 0 || s === "CP") return pl.role === "투수";
+  if (s === "DH" || BN_ALL.indexOf(s) >= 0) return pl.role === "타자";
+  return pl.role === "타자" && pl.subPosition === s;
+}
+/* 라인업에서 이 선수가 있는 자리 (지금 쓰는 자리 중 처음 것) */
+function lineupSlotOf(lm, id) { if (!id || !lm) return null; for (var i = 0; i < LINEUP_SLOTS_NOW.length; i++) { if (lm[LINEUP_SLOTS_NOW[i]] === id) return LINEUP_SLOTS_NOW[i]; } return null; }
 var BENCH_RP_TOTAL = 12;
 
 /* 팀 버프 스킬(국대에이스·포수리드) 자동 감지.
@@ -3419,6 +3431,9 @@ function PlayerSelector(p) {
   var players = p.players;
   var onSelect = p.onSelect;
   var onClose = p.onClose;
+  /* 이미 라인업에 있는 선수 — 이름 옆에 '지금 SP1' (고르면 맞바꾼다 · assignSlot) */
+  var lmSel = p.lineupMap || {};
+  var occupied = !!lmSel[slot];
   var _q = useState(""); var query = _q[0]; var setQuery = _q[1];
   var _team = useState(""); var teamF = _team[0]; var setTeamF = _team[1];
   var _sort = useState("종합"); var sortBy = _sort[0]; var setSortBy = _sort[1];
@@ -3541,6 +3556,11 @@ function PlayerSelector(p) {
                     <span style={{ fontWeight: 700, color: "var(--t1)", fontSize: 15, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{pl.name}</span>
                     {pl.year && (<span style={{ fontSize: 11, color: "var(--td)" }}>{pl.year}</span>)}
                     {pl.cardType === "임팩트" && pl.impactType && (<span style={{ fontSize: 11, color: "#a78bfa", marginLeft: 2 }}>{'(' + pl.impactType + ')'}</span>)}
+                    {(function() { var at = lineupSlotOf(lmSel, pl.id); if (!at) return null;
+                      var here = at === slot;
+                      return (<span title={here ? "지금 이 자리에 있어요" : (occupied ? "고르면 " + at + " 자리와 서로 바꿔요" : "고르면 " + at + " 에서 이 자리로 옮겨요")}
+                        style={{ marginLeft: "auto", flexShrink: 0, fontSize: 11, fontWeight: 700, padding: "1px 6px", borderRadius: 4, whiteSpace: "nowrap",
+                          color: here ? "var(--td)" : "var(--acc)", border: "1px solid " + (here ? "var(--bd)" : "var(--acc)") }}>{"지금 " + at}</span>); })()}
                   </div>
                   <div style={{ fontSize: 11, color: "var(--td)", marginTop: 2 }}>{statLine}</div>
                 </div>
@@ -7373,16 +7393,36 @@ function LineupPage(p) {
   };
 
   /* Assign player to slot */
+  /* 고르기 창에서 고른 선수를 이 자리에 넣는다.
+     고른 선수가 이미 다른 자리에 있으면 이 자리에 있던 선수와 맞바꾼다 (끌어 옮기기 swapSlots 와 같게).
+     전에는 넣기만 해서 같은 선수가 두 자리에 들어가고 원래 선수가 라인업에서 빠졌다 — TOTAL 도 두 번 셌다 (2026-12-09 고객센터 b606738b · 2acd55ea).
+     타자는 밀려난 선수가 그 자리에 설 수 있을 때만(같은 포지션 · 지명 · 후보) 옮기고, 아니면 그 자리를 비운다.
+     이미 여러 자리에 겹쳐 있던 선수는 나머지 자리를 비운다 — 다시 고르기만 해도 겹침이 풀린다. 옛 칸(승리조1 등)은 건드리지 않는다 */
   var assignSlot = function(slot, playerId) {
     var next = Object.assign({}, lm);
-    next[slot] = playerId;
-    saveLM(next);
-    /* Auto-set subPosition for pitchers */
-    var pl = byId(playerId);
-    if (pl && pl.role === "투수" && pl.subPosition !== slot) {
-      var newPos = slot.startsWith("SP") ? "선발" : slot === "CP" ? "마무리" : "중계";
-      save(players.map(function(x) { if (x.id !== playerId) return x; var c = Object.assign({}, x); c.subPosition = slot; c.position = newPos; return c; }));
+    var prev = lm[slot] || null;
+    var from = null;
+    if (playerId) {
+      LINEUP_SLOTS_NOW.forEach(function(k) {
+        if (k === slot || next[k] !== playerId) return;
+        if (!from) from = k; else next[k] = null;
+      });
     }
+    next[slot] = playerId;
+    var moved = null;
+    if (from) {
+      moved = (prev && prev !== playerId && canStandAt(byId(prev), from)) ? prev : null;
+      next[from] = moved;
+    }
+    saveLM(next);
+    /* 투수는 세부포지션 · 선발/중계 구분을 자리에 맞춘다 */
+    var to = {}; if (playerId) to[playerId] = slot; if (moved) to[moved] = from;
+    var hit = false;
+    var np = players.map(function(x) {
+      var s = to[x.id]; if (!s || x.role !== "투수" || x.subPosition === s) return x;
+      hit = true; var c = Object.assign({}, x); c.subPosition = s; c.position = s.indexOf("SP") === 0 ? "선발" : s === "CP" ? "마무리" : "중계"; return c;
+    });
+    if (hit) save(np);
     setPickerSlot(null);
   };
 
@@ -8260,7 +8300,7 @@ function LineupPage(p) {
 
       {/* Player Selector Popup */}
       {pickerSlot && (
-        <PlayerSelector slot={pickerSlot} players={players.map(function(pl){return mergePl(pl)||pl;})} onSelect={function(pid) { assignSlot(pickerSlot, pid); }} onClose={function() { setPickerSlot(null); }} />
+        <PlayerSelector slot={pickerSlot} lineupMap={lm} players={players.map(function(pl){return mergePl(pl)||pl;})} onSelect={function(pid) { assignSlot(pickerSlot, pid); }} onClose={function() { setPickerSlot(null); }} />
       )}
     </div>
   );
