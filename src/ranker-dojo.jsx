@@ -13,7 +13,7 @@ import {
   RC, DOJO_KEYS, dojoShort, dojoName, TEAM_COLOR, RC_LG, rcDay, gameR, seriesState, seriesFlags, clearProb, clearToday, snapHash,
   EV_KO, POS_SHORT, pName, pCard, skName, playText, baseText, innText, gameSummary, seriesMvp, seriesTurn, ipText, batCalc, pitCalc, pythag,
   rcEmpty, dojoStatus, clearedCount, triesLeft, dayStreak, ACH, ACH_BY, ACH_GROUP, RARE_COLOR, achProgress, nextDojo, oddsWord, pct, f3, f2, alwaysOf,
-  DOJO_RANK, engineRank, spRotation, seriesTop, rcGate, RC_CAP
+  DOJO_RANK, engineRank, spRotation, seriesTop, rcGate, RC_CAP, vidGame, rosterOf, skillWorth
 } from "./ranker-dojo-data.js";
 import { RC_ENGINE, rcPing, rcOdds, rcSeries, rcOne, rcMany, newSeed, loadDojoList, oddsGet, oddsSet, rcLoad, rcCommit, rcMyAccount } from "./ranker-dojo-api.js";
 import { saveShareCard } from "./ranker-dojo-share.js";
@@ -122,6 +122,22 @@ var CSS = [
   ".rcd-gfxb{display:inline-flex;align-items:center;gap:3px;font:inherit;font-size:11px;font-weight:800;padding:1px 8px;border-radius:999px;border:1px solid var(--acc);background:var(--ta);color:var(--acc);cursor:pointer;white-space:nowrap;margin-left:6px;vertical-align:1px}",
   ".rcd-modal{position:fixed;inset:0;z-index:260;background:rgba(0,0,0,.72);display:flex;align-items:center;justify-content:center;padding:16px}.rcd-modal>div{width:min(980px,100%);max-height:100%;overflow:auto;background:linear-gradient(var(--card),var(--card)),var(--bg);border:1px solid var(--bd);border-radius:16px;padding:12px;display:flex;flex-direction:column;gap:10px}",
   ".rcd-gfx{position:relative;width:100%;aspect-ratio:16/9;background:#05070a;border-radius:12px;overflow:hidden}.rcd-stage{width:100%;aspect-ratio:16/6;background:var(--inner);border:1px solid var(--bd);border-radius:12px;overflow:hidden;margin-bottom:10px}",
+  /* 중계 화면 PC(12-09) — 위 한 줄(점수판 · 상황판 · 작은 승리 확률) · 아래 두 칸(문자 중계 메인 · 오른쪽 지금 타석 + 🎬 창) */
+  ".rcd-gvs{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(210px,.85fr) minmax(220px,1fr);gap:12px;align-items:center;margin-top:10px}.rcd-gvs .rcd-sit{padding:8px 10px}",
+  ".rcd-gvwp{min-width:0;background:var(--inner);border:1px solid var(--bd);border-radius:12px;padding:4px 6px}",
+  ".rcd-gv{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(340px,1fr);gap:12px;align-items:start}",
+  ".rcd-gv-main{min-width:0}.rcd-gv-main .rcd-feed{max-height:none;height:max(380px,calc(100vh - 330px))}",
+  ".rcd-gv-side{display:flex;flex-direction:column;gap:12px;position:sticky;top:10px;min-width:0}.rcd-gv-box{padding:10px 12px}.rcd-gv-box .rcd-stage{margin-bottom:0}",
+  ".rcd-gv-cap{display:flex;align-items:center;gap:8px;font-size:13px;margin-bottom:8px;min-height:26px}.rcd-gv-cap .r{margin-left:auto;flex:none}",
+  ".rcd-gv-ph{aspect-ratio:16/9;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;border:1px dashed var(--bd);border-radius:12px;background:var(--inner);color:var(--t2);font-size:12.5px;text-align:center;padding:14px;line-height:1.55}.rcd-gv-ph b{color:var(--t1);font-size:13px}",
+  ".rcd-gv-hl{display:flex;flex-direction:column;gap:3px;margin-top:8px;max-height:150px;overflow-y:auto}.rcd-gv-hl button{display:flex;gap:8px;align-items:center;justify-content:space-between;font:inherit;font-size:12px;text-align:left;padding:4px 8px;border-radius:8px;border:1px solid transparent;background:transparent;color:var(--t1);cursor:pointer}",
+  ".rcd-gv-hl button:hover{background:var(--inner)}.rcd-gv-hl button[aria-pressed=true]{border-color:var(--acc);background:var(--ta)}.rcd-gv-hl button span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
+  "@media (max-width:1180px){.rcd-gvs{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.rcd-gvs .rcd-scroll{grid-column:1/-1}.rcd-gv{grid-template-columns:minmax(0,1fr)}.rcd-gv-side{position:static;order:-1;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start}.rcd-gv-main .rcd-feed{height:auto;max-height:620px}}",
+  /* 기록 › 최근 경기(12-09) */
+  ".rcd-rg{border:1px solid var(--bd);border-radius:12px;background:var(--inner);padding:8px 10px}.rcd-rg .hd{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px;margin-bottom:4px}",
+  ".rcd-rgl{display:grid;grid-template-columns:46px 28px 62px minmax(0,1fr) 38px;gap:8px;align-items:center;font-size:12.5px;padding:3px 0;border-top:1px dashed var(--bd)}.rcd-rgl:first-of-type{border-top:none}",
+  ".rcd-rgl .n{color:var(--t2);font-size:11.5px}.rcd-rgl .rcd-chip{justify-self:start;padding:0 6px}.rcd-rgl .sc{font-size:13px}.rcd-rgl .sc small{font-size:10.5px;color:var(--t2);font-weight:600}.rcd-rgl .t{min-width:0}.rcd-rgl .d{font-size:11.5px;text-align:right}",
+  ".rcd.xs .rcd-rgl{grid-template-columns:38px 24px 50px minmax(0,1fr);row-gap:2px}.rcd.xs .rcd-rgl .d{display:none}.rcd.xs .rcd-rgl .t{grid-column:1/-1;font-size:12px}",
   /* 연습경기 */
   ".rcd-qp{display:flex;gap:6px;flex-wrap:wrap}.rcd-qp button{font:inherit;font-size:12px;padding:5px 11px;border-radius:999px;border:1px solid var(--bd);background:var(--inner);color:var(--t2);cursor:pointer;display:inline-flex;align-items:center;white-space:nowrap}.rcd-qp button[aria-pressed=true]{border-color:var(--acc);color:var(--acc);background:var(--ta);font-weight:800}",
   ".rcd-mode{display:flex;gap:12px;align-items:flex-start;text-align:left;font:inherit;color:inherit;background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:16px;cursor:pointer;min-width:0;width:100%}.rcd-mode:hover:not(:disabled){border-color:var(--acc)}.rcd-mode:disabled{opacity:.5;cursor:default}",
@@ -181,7 +197,8 @@ var meName = function (team) { return "내 덱" + (team ? " · " + team : ""); }
 /* ── 승리 확률 그래프 — 내 쪽(원정) 승리 확률. upto = 보여 줄 기록 수 ── */
 function WpChart(p) {
   var res = p.res, plays = res.plays || [], upto = p.upto === undefined ? plays.length : p.upto;
-  var W = p.mob ? 380 : 1100, H = p.mob ? 170 : 230, L = 34, R = 10, T = 12, B = 22;
+  var mini = !!p.mini;   /* 작은 판(12-09 — 중계 화면 위 한 줄) */
+  var W = mini ? 560 : p.mob ? 380 : 1100, H = mini ? (p.mob ? 92 : 120) : p.mob ? 170 : 230, L = mini ? 30 : 34, R = mini ? 8 : 10, T = mini ? 8 : 12, B = mini ? 18 : 22;
   var pts = [{ x: 0, y: res.wp_start !== undefined ? res.wp_start : 0.5, k: -1 }], innX = [];
   var paN = 0;
   plays.forEach(function (x, k) { if (x.bat && x.wp1 !== undefined) paN++; });
@@ -197,7 +214,7 @@ function WpChart(p) {
   var bigKey = {}; big.forEach(function (h) { bigKey[h.i + h.h + h.bat + h.wp1] = h; });
   var last = pts[pts.length - 1];
   return (<svg viewBox={"0 0 " + W + " " + H} style={{ width: "100%", height: "auto", display: "block" }} role="img" aria-label={"승리 확률 그래프 — 지금 " + pct(last.y)}>
-    {[0, 0.25, 0.5, 0.75, 1].map(function (v) { return (<g key={v}><line x1={L} x2={W - R} y1={sy(v)} y2={sy(v)} stroke="var(--bd)" strokeDasharray={v === 0.5 ? "4 4" : ""} strokeWidth={v === 0.5 ? 1.4 : 1} />
+    {(mini ? [0, 0.5, 1] : [0, 0.25, 0.5, 0.75, 1]).map(function (v) { return (<g key={v}><line x1={L} x2={W - R} y1={sy(v)} y2={sy(v)} stroke="var(--bd)" strokeDasharray={v === 0.5 ? "4 4" : ""} strokeWidth={v === 0.5 ? 1.4 : 1} />
       <text x={L - 5} y={sy(v) + 4} fontSize="10" textAnchor="end" fill="var(--td)" fontFamily="var(--m)">{v * 100 + "%"}</text></g>); })}
     {innX.map(function (q) { return (<g key={"i" + q.i}><line x1={sx(q.n)} x2={sx(q.n)} y1={T} y2={H - B} stroke="var(--bd)" />
       <text x={sx(q.n) + 3} y={H - 7} fontSize="10" fill="var(--td)" fontFamily="var(--m)">{q.i}</text></g>); })}
@@ -208,6 +225,7 @@ function WpChart(p) {
       return (<g key={"b" + q.k}><circle cx={sx(q.x)} cy={sy(q.y)} r="5" fill="var(--card)" stroke="var(--acc)" strokeWidth="2.2" /><title>{hlTxt(h.text, h.h)}</title></g>);
     })}
     <circle cx={sx(last.x)} cy={sy(last.y)} r="3.5" fill="var(--acc)" />
+    {mini ? <text x={W - R - 2} y={T + 13} textAnchor="end" fontSize="15" fontWeight="800" fill="var(--acc)" fontFamily="var(--m)">{"내 덱 " + pct(last.y)}</text> : null}
   </svg>);
 }
 
@@ -334,6 +352,38 @@ function gfxGet() {
   if (!_gfxMod) _gfxMod = GFX_LOAD().catch(function (e) { _gfxMod = null; throw e; });
   return _gfxMod;
 }
+/* 그래픽에 넘길 경기 — 시리즈 2 ~ 5차전은 엔진이 선수 칸(teams)을 첫 판에만 준다(같은 덱이라).
+   그대로 넘기면 스킬이 켜진 타석에서 그래픽 대본이 멈춰 '그래픽을 열지 못했어요'가 떴다(12-09 사용자 제보 — 시리즈 명장면 대부분) → 1차전 칸을 붙여 넘긴다 */
+function withTeams(g, teams) {
+  if (!g || g.teams || !teams) return g;
+  /* 그 판 선발(엔진 g.sps — 12-09 엔진부터) — 1차전 칸의 선발 자리를 바꿔 끼운다(손 · 스킬 글이 그 판 선발 것으로) */
+  var t = g.sps ? teams.map(function (x, s) { var sp = g.sps[s]; if (!sp || !x) return x;
+    return Object.assign({}, x, { pitchers: [sp].concat((x.pitchers || []).filter(function (e) { return e.name !== sp.name && e.role !== "SP"; })) }); }) : teams;
+  return Object.assign({}, g, { teams: t });
+}
+/* 시리즈 전체 선수 칸 — 1차전 칸 + 2 ~ 5차전 선발(g.sps). 스킬 값어치 · 기록용 선수 칸에 */
+function seriesTeams(games) {
+  var t0 = ((games || [])[0] || {}).teams; if (!t0) return null;
+  return t0.map(function (x, s) {
+    var ps = ((x || {}).pitchers || []).slice();
+    (games || []).forEach(function (g) { var sp = g && g.sps && g.sps[s]; if (sp && !ps.some(function (e) { return e.name === sp.name; })) ps.push(sp); });
+    return Object.assign({}, x, { pitchers: ps });
+  });
+}
+/* 스킬 값어치(4번 · 12-09) — 엔진 선수 칸(teams)에서 그 스킬의 레벨 · 보직을 찾아 사이트 스킬 점수(tools.skVal)로. 모르면 null(배율 1) */
+function skValOf(teams, tools) {
+  if (!teams || !tools || typeof tools.skVal !== "function") return null;
+  return function (d) {
+    var t = teams[d.side] || {}, e = (t.bats || []).filter(function (x) { return x.name === d.who; })[0], pt = "타자";
+    if (!e) { e = (t.pitchers || []).filter(function (x) { return x.name === d.who; })[0]; pt = e && e.role === "SP" ? "선발" : e && e.role === "CP" ? "마무리" : "중계"; }
+    var sk = e && (e.skills || []).filter(function (s) { return s.name === d.skill; })[0];
+    if (!sk) return null;
+    var v = tools.skVal(d.skill, sk.lv, pt);
+    return typeof v === "number" && v > 0 ? v : null;
+  };
+}
+/* 그래픽 사진 — 작은 사진(240×360, 없으면 원본)을 넘긴다. 시리즈 MVP 같은 큰 사진은 원본(tools.photo) 그대로 (12-09 그래픽 방 부탁 · 사진 전송량) */
+function gfxPhoto(t) { return t ? (t.gphoto || t.photo || null) : null; }
 /* 명장면 → plays 순번 — 엔진이 n 을 주면 그것, 아니면 이닝 · 초말 · 타자 · 결과로 찾는다(그래픽 약속 5절) */
 function playIdx(plays, h) {
   if (h && typeof h.n === "number") return h.n;
@@ -360,6 +410,26 @@ function GfxModal(p) {
       {err ? <div className="rcd-note warn">{"⚠️ 그래픽을 열지 못했어요 — " + (err.message || String(err))}</div> : <div className="rcd-gfx" ref={ref} />}</div>
   </div>);
 }
+/* 🎬 창(화면 안 · PC 중계 화면 오른쪽, 12-09) — GfxModal 과 같은 그래픽을 덮개 없이. 끝나면 onEnd(자동 재생이면 중계를 이어 감).
+   그래픽을 못 열면(오류) 바로 onEnd — 자동 재생이 거기서 멈춰 있지 않게 */
+function GfxInline(p) {
+  var ref = useRef(null), endRef = useRef(p.onEnd), _e = useState(null), err = _e[0], setErr = _e[1];
+  endRef.current = p.onEnd;
+  useEffect(function () {
+    var alive = true, h = null;
+    gfxGet().then(function (m) {
+      if (!alive || !ref.current) return;
+      if (!m || typeof m.mountHighlight !== "function") throw new Error("그래픽 모듈에 mountHighlight 가 없어요");
+      h = m.mountHighlight(ref.current, { game: p.game, n: p.n, me: { team: p.meTeam }, opp: { team: p.oppTeam }, mobile: !!p.mob, photo: p.photo || null,
+        onEnd: function () { if (alive && endRef.current) endRef.current(); } });
+      if (p.hRef) p.hRef.current = h;   /* 자동 재생 안전망이 멈춤(info().paused)을 본다 */
+    }).catch(function (e) { if (!alive) return; setErr(e); if (endRef.current) endRef.current(); });
+    return function () { alive = false; if (p.hRef && p.hRef.current === h) p.hRef.current = null; try { if (h && h.dispose) h.dispose(); } catch (e) { /* 무시 */ } };
+  }, [p.game, p.n]);
+  return err ? <div className="rcd-note warn">{"⚠️ 그래픽을 열지 못했어요 — " + (err.message || String(err))}</div> : <div className="rcd-gfx" ref={ref} />;
+}
+/* 큰 장면 — 문자 중계의 🎬 와 같은 잣대(홈런 · 승리 확률 ±8%p 이상) */
+function bigPlay(x) { return !!(x && x.bat && (x.ev === "HR" || (x.wp1 !== undefined && x.wp0 !== undefined && Math.abs(x.wp1 - x.wp0) >= 0.08))); }
 /* 그림 무대 — 그래픽 모듈에 mountStage 가 있으면 문자 중계 위에 지금 타석을 그린다(없으면 높이 0) */
 function GfxStage(p) {
   var ref = useRef(null), hd = useRef(null), _ok = useState(false), ok = _ok[0], setOk = _ok[1];
@@ -407,14 +477,25 @@ function SitBoard(p) {
   </div>);
 }
 
-/* ── 한 경기 보기 — 점수판 · 상황판 · 승리 확률 · 문자 중계(재생) · 박스스코어 · 명장면 ── */
+/* ── 한 경기 보기 — 점수판 · 상황판 · 승리 확률 · 문자 중계(재생) · 박스스코어 · 명장면 ──
+   12-09 화면 개편(사용자: "승리확률그래프가 너무 많은 비중으로 화면을 잡아먹음 · 명장면 영상은 자연스럽게 시청 · 문자중계가 메인으로 스크롤 안 내려도 · PC 먼저").
+   PC(그래픽 있을 때) — 위 한 줄: 점수판 · 상황판 · 작은 승리 확률 / 아래 두 칸: 왼쪽 문자 중계(화면 높이에 맞춘 상자 — 메인) ·
+     오른쪽 지금 타석(그림 무대) + 🎬 명장면 창 + 지금까지 큰 장면. 1배속으로 보는 중에 큰 장면(홈런 · 승리 확률 ±8%p)이 나오면
+     중계를 잠깐 멈추고 🎬 창에서 3D 로 보여 준 뒤 이어 간다(자동 재생 — 끌 수 있음 · 이 기기에 기억). 🎬 단추도 그 창에서 연다.
+   폰 · 그래픽 없을 때 — 한 줄 차례(머리 → 점수판 → 상황판 · 작은 승리 확률 → 그림 무대 → 문자 중계), 🎬 는 창(덮개)으로 */
 function GameView(p) {
-  var res = p.res, plays = res.plays || [];
+  var res = p.res, plays = res.plays || [], wide = !p.mob && GFX_ON;
   var _u = useState(p.play ? 0 : plays.length), upto = _u[0], setUpto = _u[1];
   var _on = useState(!!p.play), on = _on[0], setOn = _on[1];
   var _sp = useState(1), speed = _sp[0], setSpeed = _sp[1];
   var _tab = useState("feed"), tab = _tab[0], setTab = _tab[1];
-  var _gx = useState(null), gfxN = _gx[0], setGfxN = _gx[1];   /* 그래픽으로 여는 타석(plays 순번) */
+  var _gx = useState(null), gfxN = _gx[0], setGfxN = _gx[1];   /* 덮개 창으로 여는 타석(폰) */
+  var _vd = useState(null), vid = _vd[0], setVid = _vd[1];      /* 오른쪽 🎬 창(PC) — { n, auto, key } */
+  var _au = useState(function () { try { return localStorage.getItem("rcd-auto") !== "0"; } catch (e) { return true; } }), auto = _au[0], setAutoRaw = _au[1];
+  var setAuto = function (v) { setAutoRaw(v); try { localStorage.setItem("rcd-auto", v ? "1" : "0"); } catch (e) { /* 막힘 — 이번만 */ } };
+  var lastAuto = useRef(-1), autoWait = useRef(null), vidH = useRef(null);   /* 자동 재생으로 멈춘 타석(이어 가기 전까지) · 🎬 창 그래픽 손잡이 */
+  /* 움직임 줄이기 설정이면 그래픽은 정지 화면 + '▶ 움직이는 장면 보기'만 보이고 끝 알림(onEnd)이 없다 → 자동 재생은 하지 않는다(그래픽 방 12-09) */
+  var reduce = useMemo(function () { try { return !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches); } catch (e) { return false; } }, []);
   useEffect(function () {
     if (!on) return;
     if (upto >= plays.length) { setOn(false); return; }
@@ -422,68 +503,173 @@ function GameView(p) {
     var t = setTimeout(function () { setUpto(function (u) { return Math.min(plays.length, u + 1); }); }, ms / speed);
     return function () { clearTimeout(t); };
   }, [on, upto, speed]);
+  var resume = function () { if (autoWait.current === null) return; autoWait.current = null; setVid(function (v) { return v ? Object.assign({}, v, { auto: false }) : v; }); setOn(true); };
+  /* 자동 재생 — 1배속으로 보는 중 새로 드러난 타석이 큰 장면이면 멈추고 🎬 창에서. 끝나면(또는 30초) 이어서 */
+  useEffect(function () {
+    if (!wide || !auto || reduce || !on || speed !== 1) return;
+    var k = upto - 1;
+    if (k > lastAuto.current && bigPlay(plays[k])) {
+      lastAuto.current = k; autoWait.current = k; setOn(false); setVid({ n: k, auto: true, key: Date.now() });
+      /* 안전망 30초 — 끝 알림이 안 와도 이어 간다. 다만 3D 를 눌러 멈춰 둔 동안(info().paused)은 10초씩 더 기다린다 */
+      var t = setTimeout(function chk() {
+        if (autoWait.current !== k) return;
+        var inf = null; try { inf = vidH.current && vidH.current.info ? vidH.current.info() : null; } catch (e) { inf = null; }
+        if (inf && inf.paused && !inf.ended) { t = setTimeout(chk, 10000); return; }
+        resume();
+      }, 30000);
+      return function () { clearTimeout(t); };
+    }
+  }, [upto]);
   var done = upto >= plays.length;
-  var at = lineAt(res, upto);
   var meL = meName(p.meTeam), oppL = p.oppLabel || p.oppTeam || "상대";
   var r = gameR(res);
   var dec = res.dec || {};
   var hl = (res.highlights || []).slice().sort(function (a, b) { return Math.abs(b.wp1 - b.wp0) - Math.abs(a.wp1 - a.wp0); });
-  var dsk = res.decisive_skills || [];
+  var gres = useMemo(function () { return withTeams(res, p.teams); }, [res, p.teams]);   /* 그래픽용 — 시리즈 2 ~ 5차전에 선수 칸(+ 그 판 선발) */
+  var valOf = useMemo(function () { return skValOf(gres.teams, p.tools); }, [gres, p.tools]);
+  var dsk = (res.decisive_skills || []).slice().sort(function (a, b) {   /* 승리 확률 몫 × 스킬 값어치 차례(4번 · 12-09) */
+    var wa = (a.gain || 0) * skillWorth(valOf ? valOf(a) : null), wb = (b.gain || 0) * skillWorth(valOf ? valOf(b) : null); return wb - wa; });
   var alw = useMemo(function () { return alwaysOf(res); }, [res]);
   var myFired = {}; (res.fired || []).forEach(function (f) { if (f.side === 0) { var k = f.who + "|" + f.skill; myFired[k] = (myFired[k] || 0) + 1; } });
-  var openGfx = GFX_ON ? function (k) { if (k >= 0) setGfxN(k); } : null;
-  return (<div className="rcd-stack">
-    <div className="rcd-card">
-      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 10 }}>
-        <button type="button" className="rcd-btn g sm" onClick={p.onBack}>{"← " + (p.backLabel || "돌아가기")}</button>
-        <b style={{ fontSize: 16 }}>{p.title}</b>
-        {done ? <span className={"rcd-chip" + (r === "W" ? " ok" : r === "L" ? " bad" : "")}>{r === "W" ? "승" : r === "L" ? "패" : "무"}{res.innings > 9 ? " · " + res.innings + "회" : ""}</span>
-          : <span className="rcd-chip hot">{"● 중계 중"}</span>}
-        <span className="rcd-dim" style={{ fontSize: 11.5 }}>{"선발 " + nm((res.sp || [])[0]) + " vs " + nm((res.sp || [])[1])}</span>
-        <div className="rcd-ctl" style={{ marginLeft: "auto" }}>
-          {!done ? (<React.Fragment>
-            <button type="button" className="rcd-btn g sm" onClick={function () { setOn(!on); }}>{on ? "⏸ 멈춤" : "▶ 계속"}</button>
-            {[1, 2, 4].map(function (s) { return <button key={s} type="button" className={"rcd-btn sm" + (speed === s ? "" : " g")} onClick={function () { setSpeed(s); }}>{s + "x"}</button>; })}
-            <button type="button" className="rcd-btn g sm" onClick={function () { setOn(false); setUpto(plays.length); }}>{"⏭ 끝까지"}</button>
-          </React.Fragment>) : (<button type="button" className="rcd-btn g sm" onClick={function () { setUpto(0); setOn(true); setTab("feed"); }}>{"▶ 처음부터 중계"}</button>)}
+  var openGfx = GFX_ON ? function (k) { if (k < 0) return; if (wide) { autoWait.current = null; setVid({ n: k, auto: false, key: Date.now() }); } else setGfxN(k); } : null;
+  var bigs = []; for (var bk = 0; bk < Math.min(upto, plays.length); bk++) if (bigPlay(plays[bk])) bigs.push(bk);
+  var vx = vid ? plays[vid.n] || {} : null;
+
+  var head = (<div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+    <button type="button" className="rcd-btn g sm" onClick={p.onBack}>{"← " + (p.backLabel || "돌아가기")}</button>
+    <b style={{ fontSize: 16 }}>{p.title}</b>
+    {done ? <span className={"rcd-chip" + (r === "W" ? " ok" : r === "L" ? " bad" : "")}>{r === "W" ? "승" : r === "L" ? "패" : "무"}{res.innings > 9 ? " · " + res.innings + "회" : ""}</span>
+      : <span className="rcd-chip hot">{"● 중계 중"}</span>}
+    <span className="rcd-dim" style={{ fontSize: 11.5 }}>{"선발 " + nm((res.sp || [])[0]) + " vs " + nm((res.sp || [])[1])}</span>
+    <div className="rcd-ctl" style={{ marginLeft: "auto" }}>
+      {!done ? (<React.Fragment>
+        <button type="button" className="rcd-btn g sm" onClick={function () { autoWait.current = null; setOn(!on); }}>{on ? "⏸ 멈춤" : "▶ 계속"}</button>
+        {[1, 2, 4].map(function (s) { return <button key={s} type="button" className={"rcd-btn sm" + (speed === s ? "" : " g")} onClick={function () { setSpeed(s); }}>{s + "x"}</button>; })}
+        <button type="button" className="rcd-btn g sm" onClick={function () { autoWait.current = null; setOn(false); setUpto(plays.length); }}>{"⏭ 끝까지"}</button>
+      </React.Fragment>) : (<button type="button" className="rcd-btn g sm" onClick={function () { lastAuto.current = -1; setUpto(0); setOn(true); setTab("feed"); }}>{"▶ 처음부터 중계"}</button>)}
+      {wide && !reduce ? <button type="button" className={"rcd-btn sm" + (auto ? "" : " g")} aria-pressed={auto} title="1배속으로 보는 중 홈런 · 큰 장면이 나오면 중계를 잠깐 멈추고 오른쪽 🎬 창에서 3D 로 보여 줘요"
+        onClick={function () { setAuto(!auto); }}>{"🎬 자동 " + (auto ? "켬" : "끔")}</button> : null}
+    </div>
+  </div>);
+  var decLine = done && (dec.W || dec.L) ? <div className="rcd-mut" style={{ fontSize: 12, marginTop: 6 }}>{"승 " + nm(dec.W) + " · 패 " + nm(dec.L) + (dec.S ? " · 세 " + nm(dec.S) : "") + ((dec.H || []).length ? " · 홀드 " + dec.H.map(nm).join(", ") : "")}</div> : null;
+  var wp = (<div className="rcd-gvwp" title="내 덱 승리 확률(타석마다) · 세로줄 = 이닝 · ○ = 가장 크게 움직인 장면(마우스 올림)"><WpChart res={res} upto={upto} mob={p.mob} mini /></div>);
+  var tabs = (<div className="rcd-tabs" style={{ marginTop: 0 }}>{[["feed", "문자 중계"], ["box", "박스스코어"], ["hl", "명장면 · 스킬"], ["sheet", "선수 · 스킬"]].map(function (t) {
+    return <button key={t[0]} type="button" aria-pressed={tab === t[0]} onClick={function () { setTab(t[0]); }}>{t[1]}</button>; })}</div>);
+  var body = tab === "feed" ? (<React.Fragment><div className="rcd-dim" style={{ fontSize: 11.5, marginBottom: 4 }}>{"🔥 = 그 타석에 켜진 상황 · 상대 스킬(노랑 내 쪽 · 주황 상대) — 이 경기에서 거의 매 타석 켜진 스킬은 '선수 · 스킬' 탭에"}</div>
+      <PlayFeed res={res} upto={upto} follow={on} meTeam={p.meTeam} oppTeam={p.oppTeam} alw={alw} onGfx={openGfx} /></React.Fragment>)
+    : tab === "box" ? (done ? <BoxScore res={res} meLabel={meL} oppLabel={oppL} meTeam={p.meTeam} oppTeam={p.oppTeam} /> : <div className="rcd-mut" style={{ fontSize: 13 }}>{"경기가 끝나면 보여 드려요 (⏭ 끝까지)"}</div>)
+    : tab === "hl" ? (done ? (<div className="rcd-stack" style={{ gap: 8 }}>
+      {dsk.length ? dsk.map(function (d, i) {
+        return (<div key={i} className={"rcd-say" + (d.side === 1 ? " opp" : "")}>{"🔥 "}<b>{(d.side === 0 ? "이 스킬이 승부를 바꿨다" : "상대 스킬이 승부를 바꿨다") + " — " + skName(d.skill)}</b><br />
+          {innText(d.i, d.h) + " · " + nm(d.who) + (d.why ? " (" + clean(d.why) + ")" : "") + " — 켜지지 않았다면 " + (EV_KO[d.ev_without] || d.ev_without) + ", 실제는 " + (EV_KO[d.ev] || d.ev) + " · 승리 확률 " + Math.round(Math.abs(d.gain) * 100) + "%p"}</div>);
+      }) : <div className="rcd-note">{"이 경기는 스킬 하나로 결과가 뒤집힌 타석이 없어요"}</div>}
+      <div style={{ fontWeight: 900, fontSize: 13, marginTop: 6 }}>{"승리 확률을 가장 크게 움직인 장면"}</div>
+      {hl.map(function (h, i) {
+        var dw = (h.wp1 || 0) - (h.wp0 || 0);
+        return (<div key={i} style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) 54px", gap: 8, alignItems: "center", fontSize: 13 }}>
+          <div>{hlTxt(h.text, h.h)}{openGfx ? <button type="button" className="rcd-gfxb" onClick={function () { openGfx(playIdx(plays, h)); }}>{"🎬 보기"}</button> : null}
+            {(h.skills || []).filter(function (s) { return isCut(s) && !alw[s.side + "|" + s.who + "|" + s.skill]; }).map(function (s, k) { return <Sk key={k} s={s} who />; })}</div>
+          <b className="rcd-num" style={{ textAlign: "right", color: dw >= 0 ? "var(--rc-good)" : "var(--rc-bad)" }}>{(dw >= 0 ? "▲" : "▼") + Math.round(Math.abs(dw) * 100)}</b></div>);
+      })}
+      {Object.keys(myFired).length ? (<div style={{ marginTop: 6 }}><div style={{ fontWeight: 900, fontSize: 13, marginBottom: 4 }}>{"내 스킬이 켜진 타석"}</div>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>{Object.keys(myFired).sort(function (a, b) { return myFired[b] - myFired[a]; }).slice(0, 16).map(function (k) {
+          var kk = k.split("|"); return <span key={k} className="rcd-chip">{skName(kk[1]) + " · " + nm(kk[0])}<b className="rcd-num" style={{ color: "var(--t1)" }}>{"×" + myFired[k]}</b></span>; })}</div></div>) : null}
+    </div>) : <div className="rcd-mut" style={{ fontSize: 13 }}>{"경기가 끝나면 보여 드려요 (⏭ 끝까지)"}</div>)
+    : <TeamSheet teams={gres.teams} meLabel={meL} oppLabel={oppL} meTeam={p.meTeam} oppTeam={p.oppTeam} />;
+  var modal = gfxN !== null ? <GfxModal game={gres} n={gfxN} title={(p.title || "") + " · " + innText((plays[gfxN] || {}).i, (plays[gfxN] || {}).h) + " " + nm((plays[gfxN] || {}).bat)}
+    meTeam={p.meTeam} oppTeam={p.oppTeam} mob={p.mob} photo={p.photo} onClose={function () { setGfxN(null); }} /> : null;
+
+  if (wide) return (<div className="rcd-stack rcd-gvw">
+    <div className="rcd-card">{head}
+      <div className="rcd-gvs">
+        <LineScore res={res} upto={upto} meLabel={meL} oppLabel={oppL} meTeam={p.meTeam} oppTeam={p.oppTeam} />
+        <SitBoard res={res} upto={upto} done={done} meTeam={p.meTeam} oppTeam={p.oppTeam} />
+        {wp}
+      </div>{decLine}
+    </div>
+    <div className="rcd-gv">
+      <div className="rcd-card rcd-gv-main">{tabs}{body}</div>
+      <div className="rcd-gv-side">
+        <div className="rcd-card rcd-gv-box">
+          <div className="rcd-gv-cap"><b>{"📺 지금 타석"}</b><span className="rcd-dim">{done ? "경기 끝" : upto ? "중계를 따라가요" : "▶ 계속을 누르면 시작"}</span></div>
+          <GfxStage res={gres} upto={upto} meTeam={p.meTeam} oppTeam={p.oppTeam} mob={false} photo={p.photo} />
+        </div>
+        <div className="rcd-card rcd-gv-box">
+          <div className="rcd-gv-cap"><b>{"🎬 명장면"}</b>
+            <span className="rcd-dim" style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{vx ? innText(vx.i, vx.h) + " · " + nm(vx.bat) + " " + playText(vx) : ""}</span>
+            <span className="r">{vid && vid.auto ? <button type="button" className="rcd-btn sm" onClick={resume}>{"⏭ 이어서 중계"}</button>
+              : vid ? <button type="button" className="rcd-btn g sm" aria-label="닫기" onClick={function () { setVid(null); }}>{"✕"}</button> : null}</span></div>
+          {vid ? <GfxInline key={vid.key} hRef={vidH} game={gres} n={vid.n} meTeam={p.meTeam} oppTeam={p.oppTeam} mob={false} photo={p.photo}
+              onEnd={function () { var k = vid.n; setTimeout(function () { if (autoWait.current === k) resume(); }, 900); }} />
+            : <div className="rcd-gv-ph"><b>{"홈런 · 큰 장면(승리 확률 ±8%p)이 나오면 여기서 3D 로 보여 드려요"}</b>
+              <span>{reduce ? "움직임 줄이기 설정이라 자동 재생은 하지 않아요 — 🎬 를 누르면 여기서 열려요" : auto ? "자동 재생 켬 — 1배속일 때 중계를 잠깐 멈추고 보여 준 뒤 이어 가요" : "자동 재생 끔 — 🎬 를 누르면 여기서 열려요"}</span></div>}
+          {bigs.length ? (<div className="rcd-gv-hl" aria-label="지금까지 큰 장면">{bigs.slice().reverse().map(function (k) {
+            var x = plays[k], dw = (x.wp1 || 0) - (x.wp0 || 0);
+            return (<button key={k} type="button" aria-pressed={!!vid && vid.n === k} onClick={function () { autoWait.current = null; setVid({ n: k, auto: false, key: Date.now() }); }}>
+              <span>{"🎬 " + innText(x.i, x.h) + " · " + nm(x.bat) + " " + playText(x)}</span>
+              <b className="rcd-num" style={{ color: dw >= 0 ? "var(--rc-good)" : "var(--rc-bad)" }}>{(dw >= 0 ? "▲" : "▼") + Math.round(Math.abs(dw) * 100)}</b></button>);
+          })}</div>) : null}
         </div>
       </div>
+    </div>
+    {modal}
+  </div>);
+  return (<div className="rcd-stack">
+    <div className="rcd-card">
+      <div style={{ marginBottom: 10 }}>{head}</div>
       <LineScore res={res} upto={upto} meLabel={p.mob ? (p.meTeam || "내 덱") : meL} oppLabel={p.mob ? (p.oppTeam || "상대") : oppL} meTeam={p.meTeam} oppTeam={p.oppTeam} />
-      {done && (dec.W || dec.L) ? <div className="rcd-mut" style={{ fontSize: 12, marginTop: 6 }}>{"승 " + nm(dec.W) + " · 패 " + nm(dec.L) + (dec.S ? " · 세 " + nm(dec.S) : "") + ((dec.H || []).length ? " · 홀드 " + dec.H.map(nm).join(", ") : "")}</div> : null}
+      {decLine}
       <div className="rcd-gtop">
         <SitBoard res={res} upto={upto} done={done} meTeam={p.meTeam} oppTeam={p.oppTeam} />
-        <div style={{ minWidth: 0 }}><WpChart res={res} upto={upto} mob={p.mob} />
-          <div className="rcd-dim" style={{ fontSize: 11.5, marginTop: 2 }}>{"내 덱 승리 확률(타석마다) · 세로줄 = 이닝 · ○ = 가장 크게 움직인 장면(마우스 올림)"}</div></div>
+        {wp}
       </div>
     </div>
     <div className="rcd-card">
-      {GFX_ON ? <GfxStage res={res} upto={upto} meTeam={p.meTeam} oppTeam={p.oppTeam} mob={p.mob} photo={p.photo} /> : null}
-      <div className="rcd-tabs" style={{ marginTop: 0 }}>{[["feed", "문자 중계"], ["box", "박스스코어"], ["hl", "명장면 · 스킬"], ["sheet", "선수 · 스킬"]].map(function (t) {
-        return <button key={t[0]} type="button" aria-pressed={tab === t[0]} onClick={function () { setTab(t[0]); }}>{t[1]}</button>; })}</div>
-      {tab === "feed" ? (<React.Fragment><div className="rcd-dim" style={{ fontSize: 11.5, marginBottom: 4 }}>{"🔥 = 그 타석에 켜진 상황 · 상대 스킬(노랑 내 쪽 · 주황 상대) — 이 경기에서 거의 매 타석 켜진 스킬은 '선수 · 스킬' 탭에"}</div>
-          <PlayFeed res={res} upto={upto} follow={on} meTeam={p.meTeam} oppTeam={p.oppTeam} alw={alw} onGfx={openGfx} /></React.Fragment>)
-        : tab === "box" ? (done ? <BoxScore res={res} meLabel={meL} oppLabel={oppL} meTeam={p.meTeam} oppTeam={p.oppTeam} /> : <div className="rcd-mut" style={{ fontSize: 13 }}>{"경기가 끝나면 보여 드려요 (⏭ 끝까지)"}</div>)
-        : tab === "hl" ? (done ? (<div className="rcd-stack" style={{ gap: 8 }}>
-          {dsk.length ? dsk.map(function (d, i) {
-            return (<div key={i} className={"rcd-say" + (d.side === 1 ? " opp" : "")}>{"🔥 "}<b>{(d.side === 0 ? "이 스킬이 승부를 바꿨다" : "상대 스킬이 승부를 바꿨다") + " — " + skName(d.skill)}</b><br />
-              {innText(d.i, d.h) + " · " + nm(d.who) + (d.why ? " (" + clean(d.why) + ")" : "") + " — 켜지지 않았다면 " + (EV_KO[d.ev_without] || d.ev_without) + ", 실제는 " + (EV_KO[d.ev] || d.ev) + " · 승리 확률 " + Math.round(Math.abs(d.gain) * 100) + "%p"}</div>);
-          }) : <div className="rcd-note">{"이 경기는 상황 스킬 하나로 결과가 뒤집힌 타석이 없어요"}</div>}
-          <div style={{ fontWeight: 900, fontSize: 13, marginTop: 6 }}>{"승리 확률을 가장 크게 움직인 장면"}</div>
-          {hl.map(function (h, i) {
-            var dw = (h.wp1 || 0) - (h.wp0 || 0);
-            return (<div key={i} style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) 54px", gap: 8, alignItems: "center", fontSize: 13 }}>
-              <div>{hlTxt(h.text, h.h)}{openGfx ? <button type="button" className="rcd-gfxb" onClick={function () { openGfx(playIdx(plays, h)); }}>{"🎬 보기"}</button> : null}
-                {(h.skills || []).filter(function (s) { return isCut(s) && !alw[s.side + "|" + s.who + "|" + s.skill]; }).map(function (s, k) { return <Sk key={k} s={s} who />; })}</div>
-              <b className="rcd-num" style={{ textAlign: "right", color: dw >= 0 ? "var(--rc-good)" : "var(--rc-bad)" }}>{(dw >= 0 ? "▲" : "▼") + Math.round(Math.abs(dw) * 100)}</b></div>);
-          })}
-          {Object.keys(myFired).length ? (<div style={{ marginTop: 6 }}><div style={{ fontWeight: 900, fontSize: 13, marginBottom: 4 }}>{"내 스킬이 켜진 타석"}</div>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>{Object.keys(myFired).sort(function (a, b) { return myFired[b] - myFired[a]; }).slice(0, 16).map(function (k) {
-              var kk = k.split("|"); return <span key={k} className="rcd-chip">{skName(kk[1]) + " · " + nm(kk[0])}<b className="rcd-num" style={{ color: "var(--t1)" }}>{"×" + myFired[k]}</b></span>; })}</div></div>) : null}
-        </div>) : <div className="rcd-mut" style={{ fontSize: 13 }}>{"경기가 끝나면 보여 드려요 (⏭ 끝까지)"}</div>)
-        : <TeamSheet teams={res.teams || p.teams} meLabel={meL} oppLabel={oppL} meTeam={p.meTeam} oppTeam={p.oppTeam} />}
+      {GFX_ON ? <GfxStage res={gres} upto={upto} meTeam={p.meTeam} oppTeam={p.oppTeam} mob={p.mob} photo={p.photo} /> : null}
+      {tabs}{body}
     </div>
-    {gfxN !== null ? <GfxModal game={res} n={gfxN} title={(p.title || "") + " · " + innText((plays[gfxN] || {}).i, (plays[gfxN] || {}).h) + " " + nm((plays[gfxN] || {}).bat)}
-      meTeam={p.meTeam} oppTeam={p.oppTeam} mob={p.mob} photo={p.photo} onClose={function () { setGfxN(null); }} /> : null}
+    {modal}
+  </div>);
+}
+
+/* ── 기록 › 최근 경기 (12-09 사용자: "기록에서 지난 경기들 기록과 함께 경기당 명장면 하나씩 정도는 볼 수 있게") ──
+   도장 시리즈(최근 30번) · 연습 1경기(최근 10번)를 시각 차례로. 경기마다 승리 확률을 가장 크게 움직인 장면 한 줄,
+   🎬 는 최근 도전 5번 · 연습 5경기만(그 전 기록은 글만 — 서버 기록 크기). 12-09 배포 전 기록에는 장면이 없다 */
+function RecentGames(p) {
+  var st = p.st, _o = useState(false), open = _o[0], setOpen = _o[1];
+  var all = [];
+  (st.series || []).forEach(function (x) { if (x && x.at) all.push({ k: "d", at: x.at, x: x }); });
+  (st.ones || []).forEach(function (x) { if (x && x.at) all.push({ k: "o", at: x.at, x: x }); });
+  all.sort(function (a, b) { return a.at < b.at ? 1 : a.at > b.at ? -1 : 0; });
+  var list = open ? all : all.slice(0, 4);
+  var row = function (g, key, n, ros, title) {
+    var r = g.r, d = g.hl ? g.hl.d : null, can = p.onPlay && g.vid && ros;
+    return (<div key={key} className="rcd-rgl">
+      <span className="n">{n ? n + "차전" : "1경기"}</span>
+      <span className={"rcd-chip" + (r === "W" ? " ok" : r === "L" ? " bad" : "")}>{r === "W" ? "승" : r === "L" ? "패" : "무"}</span>
+      <b className="sc rcd-num">{(g.sc || [0, 0])[0] + " : " + (g.sc || [0, 0])[1]}{g.inn > 9 ? <small>{" " + g.inn + "회"}</small> : null}</b>
+      <span className="t">{g.hl ? hlTxt(g.hl.t, g.hl.h) : <span className="rcd-dim">{"— 장면 기록 없음"}</span>}
+        {can ? <button type="button" className="rcd-gfxb" onClick={function () { var vg = vidGame(g.vid, ros, g.seed, g.sc); if (vg) p.onPlay(vg, title + (g.hl ? " · " + hlTxt(g.hl.t, g.hl.h) : ""), ros); }}>{"🎬 보기"}</button> : null}</span>
+      <b className="d rcd-num" style={{ color: d === null ? "var(--td)" : d >= 0 ? "var(--rc-good)" : "var(--rc-bad)" }}>{d === null ? "" : (d >= 0 ? "▲" : "▼") + Math.round(Math.abs(d) * 100)}</b>
+    </div>);
+  };
+  return (<div className="rcd-card"><h3>{"🎬 최근 경기"}<small>{"경기마다 승리 확률을 가장 크게 움직인 장면 · 🎬 는 최근 도전 " + RC.keepVid + "번 · 연습 " + RC.keepVid + "경기"}</small></h3>
+    {all.length ? (<div className="rcd-stack" style={{ gap: 10 }}>{list.map(function (e) {
+      var x = e.x;
+      if (e.k === "d") return (<div key={x.id} className="rcd-rg">
+        <div className="hd"><span className="rcd-dim rcd-num">{when(x.at)}</span><b>{dojoName(x.dojo)}</b>
+          <span><TeamBar team={x.team} h={12} w={4} />{x.team}</span>
+          <span className={"rcd-chip" + (x.won ? " ok" : " bad")}>{(x.won ? "격파 " : "실패 ") + x.w + "승 " + x.l + "패"}</span>
+          {x.mvp ? <span className="rcd-mut" style={{ fontSize: 12 }}>{"MVP " + nm(x.mvp)}</span> : null}</div>
+        {(x.games || []).map(function (g, k) { return row(g, k, k + 1, x.ros, dojoName(x.dojo) + " " + (k + 1) + "차전"); })}
+      </div>);
+      return (<div key={x.id} className="rcd-rg">
+        <div className="hd"><span className="rcd-dim rcd-num">{when(x.at)}</span><b>{"🎯 연습경기"}</b>
+          <span><TeamBar team={x.team} h={12} w={4} />{x.label || x.team}</span></div>
+        {row(x, 0, 0, x.ros, "연습경기")}
+      </div>);
+    })}</div>) : <div className="rcd-mut" style={{ fontSize: 13 }}>{"도장 도전이나 연습경기를 하면 여기에 쌓여요"}</div>}
+    {all.length > 4 ? <button type="button" className="rcd-btn g sm" style={{ marginTop: 10 }} onClick={function () { setOpen(!open); }}>{open ? "접기" : "지난 경기 더 보기 (" + all.length + ")"}</button> : null}
   </div>);
 }
 
@@ -753,7 +939,8 @@ function DojoMain(p) {
       var games = j.games || [];
       if (!games.length) throw new Error("경기 결과가 비었어요");
       var sums = games.map(function (g, i) { return gameSummary(g, i + 1); });
-      var run = { id: "d-" + (j.seed || seed), at: new Date().toISOString(), kind: "dojo", season: season, dojo: d.key, opp: d.deck, oppTeam: d.team, oppLabel: dojoName(d.key) + " · " + d.team, snap: snapKey, games: sums };
+      var run = { id: "d-" + (j.seed || seed), at: new Date().toISOString(), kind: "dojo", season: season, dojo: d.key, opp: d.deck, oppTeam: d.team, oppLabel: dojoName(d.key) + " · " + d.team, snap: snapKey, games: sums,
+        ros: rosterOf(seriesTeams(games), sums.map(function (x) { return x.vid; })) };   /* 기록 › 최근 경기 🎬(12-09) */
       var o = odds && odds[d.deck];
       setSeries({ d: d, games: games, sums: sums, reveal: 0, pred: null, run: run, fresh: null, miss: j.miss || [], exp: o ? o.w / o.n * RC.games : null });
       go({ k: "series" });
@@ -777,7 +964,8 @@ function DojoMain(p) {
     var seed = newSeed(), k = Math.floor(Math.random() * 5);
     rcOne(deck, oppId, seed, [k, k]).then(function (j) {
       var g = j.game; if (!g) throw new Error("경기 결과가 비었어요");
-      var run = { id: "o-" + (j.seed || seed), at: new Date().toISOString(), kind: "one", season: season, opp: oppId, oppTeam: o.team, oppLabel: o.label, snap: snapKey, games: [gameSummary(g, 1)] };
+      var sum1 = gameSummary(g, 1);
+      var run = { id: "o-" + (j.seed || seed), at: new Date().toISOString(), kind: "one", season: season, opp: oppId, oppTeam: o.team, oppLabel: o.label, snap: snapKey, games: [sum1], ros: rosterOf(g.teams, [sum1.vid]) };
       go({ k: "game", res: g, play: true, title: "연습경기 · " + o.label, oppTeam: o.team, oppLabel: o.short, back: { k: "practice" }, backLabel: "연습경기" });
       return commit(run);
     }).catch(function (e) { if (!authStop(e)) setErr(e); }).then(function () { setBusy(null); });
@@ -829,7 +1017,7 @@ function DojoMain(p) {
   if (!list || !st) body = (<div className="rcd-card" style={{ textAlign: "center", padding: 40, color: "var(--td)" }}><span className="rcd-spin" style={{ verticalAlign: -3, marginRight: 8 }} />{"도장 문을 여는 중…"}</div>);
   else if (!allowed && gate.st !== "loading" && view.k !== "records" && view.k !== "ach") body = renderGate();   /* 기록 · 업적은 볼 수 있다 */
   else if (view.k === "game" && view.res) body = (<GameView key={view.res.seed} res={view.res} play={view.play} title={view.title} teams={view.teams} meTeam={deck ? deck.team : p.teamName} oppTeam={view.oppTeam} oppLabel={view.oppLabel}
-    mob={mob} photo={p.tools && p.tools.photo} onBack={function () { go(view.back || { k: "hub" }); }} backLabel={view.backLabel} />);
+    mob={mob} photo={gfxPhoto(p.tools)} tools={p.tools} onBack={function () { go(view.back || { k: "hub" }); }} backLabel={view.backLabel} />);
   else if (view.k === "series" && series) body = renderSeries();
   else if (view.k === "pre" && view.d) body = renderPre(view.d);
   else if (view.k === "practice") body = renderPractice();
@@ -846,7 +1034,7 @@ function DojoMain(p) {
       <b>{busy.kind === "series" ? dojoName(busy.key) + " — 5판을 치르는 중…" : busy.kind === "one" ? "1경기를 치르는 중…" : RC.manyN + "경기를 돌리는 중…"}</b>
       <span className="rcd-mut" style={{ fontSize: 12 }}>{busy.kind === "series" ? "몇 초 걸려요 · 공개 전에 몇 승 할지 맞혀 보세요" : "몇 초 걸려요"}</span></div>) : null}
     {body}
-    {gfx ? <GfxModal game={gfx.game} n={gfx.n} title={gfx.title} meTeam={deck ? deck.team : p.teamName} oppTeam={series ? series.d.team : ""} mob={mob} photo={p.tools && p.tools.photo} onClose={function () { setGfx(null); }} /> : null}
+    {gfx ? <GfxModal game={gfx.game} n={gfx.n} title={gfx.title} meTeam={gfx.meTeam || (deck ? deck.team : p.teamName)} oppTeam={gfx.oppTeam !== undefined ? gfx.oppTeam : series ? series.d.team : ""} mob={mob} photo={gfxPhoto(p.tools)} onClose={function () { setGfx(null); }} /> : null}
     {toast.length && mob ? (<div className="rcd-toast" role="status"><div>{"🏅 업적 " + (toast.length > 1 ? toast.length + "개 " : "") + "달성 — "}<b>{(ACH_BY[toast[0]] || [])[2] || ""}</b>{toast.length > 1 ? " 외" : ""}</div></div>)
       : toast.length ? <div className="rcd-toast" role="status">{toast.slice(0, 2).map(function (id) { var a = ACH_BY[id]; return a ? <div key={id}>{"🏅 업적 달성 — "}<b>{a[1] + " " + a[2]}</b>{" "}<span style={{ color: RARE_COLOR[a[4]], fontWeight: 800, fontSize: 11 }}>{a[4]}</span></div> : null; })}
       {toast.length > 2 ? <div>{"🏅 업적 " + (toast.length - 2) + "개 더 — 업적 도감에서"}</div> : null}</div> : null}
@@ -970,7 +1158,7 @@ function DojoMain(p) {
   function renderSeries() {
     var S = series, d = S.d, shown = S.sums.slice(0, S.reveal), all = S.reveal >= S.sums.length, asking = S.reveal === 0;
     var ss = seriesState(shown), fin = seriesState(S.sums), fl = seriesFlags(S.sums);
-    var mvp = all ? seriesMvp(S.sums) : null, turn = all ? seriesTurn(S.sums) : null, rot = all ? spRotation(S.sums) : [], tops = all ? seriesTop(S.sums, 3) : [];
+    var mvp = all ? seriesMvp(S.sums) : null, turn = all ? seriesTurn(S.sums, skValOf(seriesTeams(S.games), p.tools)) : null, rot = all ? spRotation(S.sums) : [], tops = all ? seriesTop(S.sums, 3) : [];
     var left = triesLeft(st, d.key), nk = nextDojo(st), nd = nk && nk !== d.key ? list.dojos.filter(function (x) { return x.key === nk; })[0] : null;
     var mvpRow = mvp && deck ? deck.batters.concat(deck.sp, deck.rp, [deck.cp]).filter(function (x) { return x && x.name === mvp.who; })[0] : null;
     var photo = mvpRow && p.tools && p.tools.photo ? p.tools.photo(pName(mvpRow.name), mvpRow.team) : "";
@@ -1055,7 +1243,7 @@ function DojoMain(p) {
             : <div className="rcd-mut">{"—"}</div>}
           {turn ? (<div className={"rcd-say" + (turn.opp ? " opp" : "")} style={{ marginTop: 10 }}>{"🔥 "}<b>{(turn.opp ? "상대 스킬이 승부를 바꿨다" : "이 스킬이 승부를 바꿨다") + " — " + skName(turn.skill)}</b><br />
             {turn.n + "차전" + (turn.opp ? " (" + turn.score[0] + " : " + turn.score[1] + " 패)" : "") + " " + innText(turn.i, turn.h) + " · " + nm(turn.who) + (turn.why ? "(" + clean(turn.why) + ")" : "") + " — 켜지지 않았다면 " + (EV_KO[turn.evw] || turn.evw) + ", 실제는 " + (EV_KO[turn.ev] || turn.ev)}<br />
-            <span className="rcd-mut" style={{ fontSize: 11 }}>{"같은 씨앗으로 그 타석만 스킬을 빼고 다시 판정 · 상황 스킬만"}</span></div>) : null}
+            <span className="rcd-mut" style={{ fontSize: 11 }}>{"같은 씨앗으로 그 타석만 그 스킬을 빼고 다시 판정 · 승리 확률을 바꾼 몫 × 스킬 점수가 큰 것"}</span></div>) : null}
         </div>
         <div className="rcd-card"><h3>{"선발 로테이션"}<small>{"선발 5명이 한 판씩"}</small></h3>
           <div className="rcd-scroll"><table className="rcd-t rcd-sticky"><thead><tr><th className="l">{"선발"}</th><th>{"이닝"}</th><th>{"피안타"}</th><th>{"자책"}</th><th>{"삼진"}</th><th>{"결과"}</th></tr></thead>
@@ -1073,7 +1261,7 @@ function DojoMain(p) {
               <span className="rcd-big" style={{ fontSize: 18, color: "var(--acc)" }}>{k + 1}</span>
               <span><span className="rcd-dim">{h.n + "차전 "}</span>{hlTxt(h.t, h.h)}{GFX_ON ? <button type="button" className="rcd-gfxb" onClick={function () {
                 var gm = S.games[h.n - 1] || {}, k2 = playIdx(gm.plays || [], { i: h.i, h: h.h, bat: h.bat, ev: h.ev });   /* h.n 은 몇 차전 — 타석 순번이 아니다 */
-                if (k2 >= 0) setGfx({ game: gm, n: k2, title: h.n + "차전 · " + hlTxt(h.t, h.h) }); }}>{"🎬 보기"}</button> : null}</span>
+                if (k2 >= 0) setGfx({ game: withTeams(gm, (S.games[0] || {}).teams), n: k2, title: h.n + "차전 · " + hlTxt(h.t, h.h) }); }}>{"🎬 보기"}</button> : null}</span>
               <b className="rcd-num" style={{ textAlign: "right", color: h.d >= 0 ? "var(--rc-good)" : "var(--rc-bad)" }}>{(h.d >= 0 ? "▲" : "▼") + Math.round(Math.abs(h.d) * 100)}</b></div>);
           })}</div>
           <div className="rcd-dim" style={{ fontSize: 11, marginTop: 8 }}>{"▲▼ = 내 덱 승리 확률이 그 타석에서 몇 %p 움직였나"}</div>
@@ -1201,6 +1389,7 @@ function DojoMain(p) {
         {b ? <React.Fragment><span>{b.who ? nm(b.who) : b.opp ? "vs " + b.opp : ""}</span><span>{(b.who && b.opp ? "vs " + b.opp + " · " : "") + when(b.at)}</span></React.Fragment> : <span>{"아직 없음"}</span>}</div>);
     };
     return (<div className="rcd-stack">
+      <RecentGames st={st} mob={mob} onPlay={GFX_ON ? function (vg, title, ros) { setGfx({ game: vg.game, n: vg.n, title: title, meTeam: (ros && ros[0] && ros[0].club) || "", oppTeam: (ros && ros[1] && ros[1].club) || "" }); } : null} />
       <div className="rcd-card"><h3>{"내 기록"}<small>{"도장 시리즈 · 연습 1경기 합계 (100경기 분석은 빼요)"}</small></h3>
         <div className="rcd-kv">
           <div><small>{"경기 · 승률"}</small><b>{g}</b>{" "}<span className="rcd-mut rcd-num">{dec ? f3(rec.w / dec) : ""}</span></div>

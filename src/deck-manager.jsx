@@ -60,6 +60,39 @@ function In100Btn(p) {
       color: "#fff", background: "#FF5A5A", borderRadius: 6, padding: "1px 4px", lineHeight: 1.25, boxShadow: "0 0 0 2px " + (p.ring || "var(--card)") }}>{"NEW"}</span>}
   </button>);
 }
+/* ⚔️ 도장깨기 단추 — 라인업 위 in100 자리 (2026-12-09 사용자: "이제 in100덱 정보가 어느정도 홍보가 되었으니 도장깨기 기능을 홍보하려고").
+   도장깨기를 볼 수 있는 사람(rcVisible — 모두에게 열렸거나 관리자)에게만 이 단추, 아니면 예전 in100 단추 그대로. in100 은 데이터센터 › in100 탭에 그대로 있다 */
+function DojoBtn(p) {
+  var small = p.bar, mob = p.mobile;
+  return (<button type="button" onClick={p.onClick} aria-label={"랭커 도장깨기" + (p.isNew ? " (새 기능)" : "")}
+    title="⚔️ 랭커 도장깨기 — 내 라인업으로 랭커 덱의 도장을 하나씩 깨는 미니게임 (5판 3승 · 문자 중계 · 기록 · 업적)"
+    style={{ position: "relative", display: "inline-flex", alignItems: "center", gap: small ? 3 : 5, flexShrink: 0, padding: small ? (p.isNew ? "3px 17px 3px 7px" : "3px 7px") : (mob ? "5px 9px" : "6px 12px"),
+      fontSize: small ? 11 : (mob ? 12 : 13), fontWeight: 800, lineHeight: 1.2, whiteSpace: "nowrap", cursor: "pointer", fontFamily: "var(--h)", letterSpacing: 0.5,
+      background: "linear-gradient(135deg,rgba(255,112,67,0.24),rgba(255,213,79,0.16))", border: "1px solid rgba(255,138,101,0.62)", borderRadius: 8, color: "var(--acc)" }}>
+    <span aria-hidden="true" style={{ fontSize: small ? 12 : (mob ? 13 : 14) }}>{"\u2694\uFE0F"}</span>{"도장깨기"}
+    {p.isNew && <span aria-hidden="true" style={{ position: "absolute", top: small ? -7 : -8, right: small ? -10 : -9, fontSize: small ? 8 : 9, fontWeight: 900, fontFamily: "var(--m)", letterSpacing: 0.3,
+      color: "#fff", background: "#FF5A5A", borderRadius: 6, padding: "1px 4px", lineHeight: 1.25, boxShadow: "0 0 0 2px " + (p.ring || "var(--card)") }}>{"NEW"}</span>}
+  </button>);
+}
+/* 라인업 위 가중치 — 타자 · 선발 · 불펜 세 줄, 칸을 맞춰서 (2026-12-09 사용자: "타자/선발/불펜 3줄로 해서 깔끔하게 정렬").
+   값은 예전 한 줄과 같다(getW · getPW). 구속은 가중치가 들어갔을 때만(velWeighted) 칸이 생긴다. 원래 이름은 마우스 올림 글에 */
+function WeightRows(p) {
+  var w = p.w, sp = p.sp, rp = p.rp, vel = !!p.vel;
+  var rows = [["타자", [["파", w.p], ["정", w.a], ["선", w.e], ["인", w.n]]],
+    ["선발", [["변", sp.c], ["구", sp.s], ["제", sp.ctl]].concat(vel ? [["속", sp.vel || 0]] : [])],
+    ["불펜", [["변", rp.c], ["구", rp.s], ["제", rp.ctl]].concat(vel ? [["속", rp.vel || 0]] : [])]];
+  var tip = "가중치 — 타자 파워 " + w.p + " / 정확 " + w.a + " / 선구 " + w.e + " / 인내 " + w.n
+    + " · 선발 변화 " + sp.c + " / 구위 " + sp.s + " / 제구 " + sp.ctl + " / 구속 " + (sp.vel || 0) + " · 불펜 변화 " + rp.c + " / 구위 " + rp.s + " / 제구 " + rp.ctl + " / 구속 " + (rp.vel || 0);
+  return (<div title={tip} aria-label={tip} style={{ display: "grid", gridTemplateColumns: "auto repeat(4, auto)", columnGap: 12, rowGap: 1, justifyContent: "start", alignItems: "baseline",
+    margin: "5px 0 0", fontSize: 11.5, lineHeight: 1.45, color: "var(--td)" }}>
+    {rows.map(function (r) {
+      return (<React.Fragment key={r[0]}>
+        <span style={{ color: "var(--t2)", fontWeight: 800, letterSpacing: 0.3 }}>{r[0]}</span>
+        {[0, 1, 2, 3].map(function (i) { var c = r[1][i]; return (<span key={i} style={{ whiteSpace: "nowrap" }}>{c ? <React.Fragment>{c[0] + " "}<b style={{ fontFamily: "var(--m)", fontWeight: 600, color: "var(--t2)" }}>{c[1]}</b></React.Fragment> : null}</span>); })}
+      </React.Fragment>);
+    })}
+  </div>);
+}
 import { loadBoardAlerts } from "./feedback-api.js";
 
 /* Supabase: injected via window._SUPABASE from main.jsx (Vercel deployment).
@@ -8154,13 +8187,10 @@ function LineupPage(p) {
             <DeckDropdown decks={p.decks||[]} curDeckId={p.curDeckId} onSwitch={p.onSwitchDeck} onAdd={p.onAddDeck} onDelete={p.onDeleteDeck} onChangeTeam={p.onChangeTeam}/>
             {mob && (<div style={{ marginLeft: "auto", display: "flex", gap: 6 }}>{shareBtn}{peakBtn}</div>)}
           </div>
-          <p title={"가중치 — 파워 " + wNow.p + " / 정확 " + wNow.a + " / 선구 " + wNow.e + " / 인내 " + wNow.n
-              + " · 선발 변화 " + wSp.c + " / 구위 " + wSp.s + " / 제구 " + wSp.ctl + " / 구속 " + (wSp.vel || 0) + " · 불펜 변화 " + wRp.c + " / 구위 " + wRp.s + " / 제구 " + wRp.ctl + " / 구속 " + (wRp.vel || 0)}
-            style={{ margin: "2px 0 0", fontSize: 12, color: "var(--td)" }}>{"가중치: 파 " + wNow.p + " / 정 " + wNow.a + " / 선 " + wNow.e + " / 인 " + wNow.n
-              + " · 선발 변 " + wSp.c + " / 구 " + wSp.s + " / 제 " + wSp.ctl + (velWeighted() ? " / 속 " + (wSp.vel || 0) : "") + " · 불펜 변 " + wRp.c + " / 구 " + wRp.s + " / 제 " + wRp.ctl + (velWeighted() ? " / 속 " + (wRp.vel || 0) : "")}</p>
+          <WeightRows w={wNow} sp={wSp} rp={wRp} vel={velWeighted()} />
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: mob ? 10 : 16, width: mob ? "100%" : undefined }}>
-          {!mob && p.onIn100 && <In100Btn isNew={p.in100New} onClick={p.onIn100} />}
+          {!mob && (p.onDojo ? <DojoBtn isNew={p.dojoNew} onClick={p.onDojo} /> : p.onIn100 && <In100Btn isNew={p.in100New} onClick={p.onIn100} />)}
           {!mob && shareBtn}
           {!mob && peakBtn}
           {!mob && rankTile}
@@ -9278,7 +9308,7 @@ function Nav(p){
       <div style={{position:"fixed",top:0,left:0,right:0,height:44,zIndex:110,background:"var(--side)",borderBottom:"1px solid var(--bd)",display:"flex",alignItems:"center",padding:"0 10px",gap:8}}>
         <span style={{fontSize:12,fontWeight:900,fontFamily:"var(--h)",background:"linear-gradient(135deg,#FFD54F,#FF8F00)",WebkitBackgroundClip:"text",WebkitTextFillColor:"transparent",backgroundClip:"text",whiteSpace:"nowrap"}}>{"DECK"}</span>
         <DeckDropdown {...deckProps}/>
-        {p.onIn100 && <In100Btn bar isNew={p.in100New} ring="var(--side)" onClick={p.onIn100} />}
+        {p.onDojo ? <DojoBtn bar isNew={p.dojoNew} ring="var(--side)" onClick={p.onDojo} /> : p.onIn100 && <In100Btn bar isNew={p.in100New} ring="var(--side)" onClick={p.onIn100} />}
         <CoffeeLink kind="bar" onClick={p.onCoffee}/>
         <AccountMenu user={p.user} authType={p.authType} isAdmin={p.isAdmin} theme={p.theme} toggleTheme={p.toggleTheme} logout={p.logout} verifyAlerts={p.verifyAlerts} onVerify={p.onVerify}/>
       </div>
@@ -10609,6 +10639,7 @@ function LabHub(p) {
   var setSub = function (v) { setSubRaw(v); try { localStorage.setItem("lab-sub", v); } catch (e) {} };
   var _pl = useState(null); var place = _pl[0]; var setPlace = _pl[1];
   React.useEffect(function () { if (p.incoming) setSub("deck"); }, [p.incoming && p.incoming.key]);
+  React.useEffect(function () { if (p.go && p.go.sub) setSub(p.go.sub); }, [p.go && p.go.key]);   /* 라인업 위 ⚔️ 도장깨기 단추(12-09) */
   var dojoOn = rcVisible(p.isAdmin), subV = sub === "dojo" && !dojoOn ? "deck" : sub;   /* 관리자 판정이 늦게 와도 저장한 탭은 그대로 둔다 */
   React.useEffect(function () { if (subV === LAB_NEW_TAB && p.labNew && p.onLabSeen) p.onLabSeen(); }, [subV]);
   var tools = React.useMemo(function () {
@@ -10621,7 +10652,8 @@ function LabHub(p) {
     try { return rcDeckSnapshot(p.players, p.lineupMap, p.sdState); }
     catch (e) { console.error("[도장깨기 덱]", e); return { ok: false, missing: [], err: String((e && e.message) || e) }; }
   }, [subV, p.players, p.lineupMap, p.sdState]);
-  var dojoTools = React.useMemo(function () { return { photo: getPhotoUrl, season: IN100_SEASON }; }, []);
+  var dojoTools = React.useMemo(function () { return { photo: getPhotoUrl, gphoto: function (n, t) { return cardPhoto(getPhotoUrl(n, t)); },
+    skVal: function (nm, lv, pt) { return getSkillScore(nm, lv, pt, false); }, season: IN100_SEASON }; }, []);   /* skVal — '이 스킬이 승부를 바꿨다' 고를 때 스킬 값어치(12-09) */
   var tabs = (<div style={{ display: "flex", gap: 6, padding: mob ? "10px 10px 0" : "14px 16px 0", maxWidth: mob ? 1180 : 1360, margin: "0 auto", boxSizing: "border-box" }}>
     {[["deck", "🏟 덱 연구소", "도감 카드로 덱을 짜 보는 실험실", "🏟 덱 연구"], ["player", "🧑‍🔬 선수 연구소", "상황별 카드 순위 — 키운 정도 · 팀 · 연도덱을 바꿔 가며 포지션마다 줄 세우기", "🧑‍🔬 선수 연구"],
       ["dojo", "⚔️ 랭커 도장깨기", "내 라인업으로 랭커 덱의 도장을 하나씩 깨는 미니게임 — 5판 3승 · 문자 중계 · 기록 · 업적", "⚔️ 도장깨기"]].filter(function (t) { return t[0] !== "dojo" || dojoOn; }).map(function (t) {
@@ -15305,8 +15337,13 @@ export default function App(){
   var _lbs=useState(labSeenGet);var labSeen=_lbs[0];var setLabSeen=_lbs[1];
   var labNew=labSeen!==LAB_LATEST;
   var markLabSeen=function(){if(labSeenGet()!==LAB_LATEST){labSeenSet();}setLabSeen(LAB_LATEST);};
+  /* ⚔️ 도장깨기 단추(라인업 위 · 폰 맨 위) — 연구소 › 도장깨기 탭으로 바로. NEW 는 연구소 NEW 가 도장깨기를 가리킬 때(모두에게 열린 뒤)만 (12-09) */
+  var _lgo=useState(null);var labGo=_lgo[0];var setLabGo=_lgo[1];
+  var openDojo=function(){try{localStorage.setItem("lab-sub","dojo");}catch(e){}setLabGo({sub:"dojo",key:Date.now()});setTab("lab");};
+  var dojoNew=labNew&&LAB_NEW_TAB==="dojo";
   var _cf=useState(false);var coffeeOpen=_cf[0];var setCoffeeOpen=_cf[1];
   var _a=useState(false);var isAdmin=_a[0];var setAdmin=_a[1];
+  var dojoBtnOn=rcVisible(isAdmin);
   /* 사진 캐시는 모듈 전역(PHOTO_CACHE)이라 React 가 변화를 모른다.
      매니페스트가 도착하면 이 값을 올려 한 번 다시 그리게 한다. */
   var _pr=useState(0);var setPhotoReady=_pr[1];
@@ -15962,9 +15999,9 @@ export default function App(){
   if(store.loading||!curDeckId)return(<div className={theme==="light"?"light":""} style={{minHeight:"100vh",display:"flex",alignItems:"center",justifyContent:"center",background:"var(--bg)",color:"var(--t1)"}}><div>{"⚾ 로딩중..."}</div>{CSS}</div>);
 
   var pg=null;
-  if(tab==="lineup")pg=(<LineupPage mobile={mob} tablet={tbl} players={store.players} savePlayers={store.savePlayers} lineupMap={store.lineupMap} saveLineupMap={store.saveLineupMap} sdState={sdStateWithTeam} setSdState={setSdState} skills={store.skills} decks={decks} curDeckId={curDeckId} onSwitchDeck={handleSwitchDeck} onAddDeck={function(){setShowTeamSelect("add");}} onDeleteDeck={handleDeleteDeck} onChangeTeam={function(){setTeamPick(true);}} userId={userId} authType={authType} gameUrl={kboGameUrl(googleId)} isAdmin={isAdmin} saveSkills={store.saveSkills} rankRecs={store.rankRecs} saveRankRec={store.saveRankRec} in100New={in100New} onIn100={openIn100}/>);
+  if(tab==="lineup")pg=(<LineupPage mobile={mob} tablet={tbl} players={store.players} savePlayers={store.savePlayers} lineupMap={store.lineupMap} saveLineupMap={store.saveLineupMap} sdState={sdStateWithTeam} setSdState={setSdState} skills={store.skills} decks={decks} curDeckId={curDeckId} onSwitchDeck={handleSwitchDeck} onAddDeck={function(){setShowTeamSelect("add");}} onDeleteDeck={handleDeleteDeck} onChangeTeam={function(){setTeamPick(true);}} userId={userId} authType={authType} gameUrl={kboGameUrl(googleId)} isAdmin={isAdmin} saveSkills={store.saveSkills} rankRecs={store.rankRecs} saveRankRec={store.saveRankRec} in100New={in100New} onIn100={openIn100} onDojo={dojoBtnOn ? openDojo : null} dojoNew={dojoNew}/>);
   else if(tab==="myplayers")pg=(<MyPlayersPage mobile={mob} customDex={store.customDex} saveCustomDex={store.saveCustomDex} players={store.players} savePlayers={store.savePlayers} lineupMap={store.lineupMap} saveLineupMap={store.saveLineupMap} skills={store.skills} userId={userId} sdState={sdStateWithTeam} setSdState={setSdState} saveSdState={store.saveSdState} curDeckId={curDeckId}/>);
-  else if(tab==="lab")pg=(<LabHub guest={isGuestUid(userId)} isAdmin={isAdmin} labNew={labNew} onLabSeen={markLabSeen} mobile={mob} teamName={curDeckObj&&curDeckObj.teamName} players={store.players} lineupMap={store.lineupMap} sdState={sdStateWithTeam} userId={userId} onGoLineup={function(){setTab("lineup");}} skills={store.skills} labSaves={store.labSaves} saveLab={store.saveLab}
+  else if(tab==="lab")pg=(<LabHub guest={isGuestUid(userId)} isAdmin={isAdmin} labNew={labNew} go={labGo} onLabSeen={markLabSeen} mobile={mob} teamName={curDeckObj&&curDeckObj.teamName} players={store.players} lineupMap={store.lineupMap} sdState={sdStateWithTeam} userId={userId} onGoLineup={function(){setTab("lineup");}} skills={store.skills} labSaves={store.labSaves} saveLab={store.saveLab}
     onVerify={isGoogle?function(start){openVerify(false,start);}:null} verifySeq={verifySeq}
     incoming={labIncoming} onIncomingDone={function(){setLabIncoming(null);}} onShareToClub={isGoogle?shareToClub:null} onSuggest={sendSuggestion}/>);
   else if(tab==="postrain")pg=(<PosTrainPage mobile={mob} sdState={sdStateWithTeam} setSdState={setSdState} skills={store.skills}/>);
@@ -15985,7 +16022,7 @@ export default function App(){
 
   return(
     <div className={theme==="light"?"light":""} style={{display:"flex",minHeight:"100vh",background:"var(--bg)",color:"var(--t1)"}}>
-      <Nav tab={tab} setTab={navTo} in100New={in100New} labNew={labNew} onIn100={openIn100} user={user} authType={authType} logout={lo} mobile={mob} tablet={tbl} isAdmin={isAdmin} gameUrl={kboGameUrl(googleId)} clubDot={clubDotN>0} clubDotTitle={clubDotTitle} boardDot={boardDotN>0} boardDotTitle={boardDotTitle}
+      <Nav tab={tab} setTab={navTo} in100New={in100New} labNew={labNew} onIn100={openIn100} onDojo={dojoBtnOn ? openDojo : null} dojoNew={dojoNew} user={user} authType={authType} logout={lo} mobile={mob} tablet={tbl} isAdmin={isAdmin} gameUrl={kboGameUrl(googleId)} clubDot={clubDotN>0} clubDotTitle={clubDotTitle} boardDot={boardDotN>0} boardDotTitle={boardDotTitle}
         decks={decks} curDeckId={curDeckId}
         onSwitchDeck={handleSwitchDeck}
         onAddDeck={function(){setShowTeamSelect("add");}}

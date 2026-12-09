@@ -7,8 +7,9 @@ import {
   RC, DOJO_KEYS, DOJO_RANK, rcDay, gameR, seriesState, seriesFlags, clearProb, clearToday, engineRank, snapHash, playText, baseText, pName, pCard, skName,
   gameSummary, seriesMvp, seriesTurn, spRotation, seriesTop, batCalc, pitCalc, pythag, ipText, rcEmpty, rcNormalize, applyRun, dojoStatus, clearedCount, triesLeft,
   dayStreak, ACH, ACH_BY, ACH_GROUP, achProgress, nextDojo, oddsWord, alwaysOf, isIn100, isStrongOpp,
-  RC_CAP, rcTotAtRank, rcCapOf, rcGate
+  RC_CAP, rcTotAtRank, rcCapOf, rcGate, vidOf, vidGame, rosterOf, skillWorth
 } from '../src/ranker-dojo-data.js';
+import { context as gfxContext } from '../src/rc-graphics/play_plan.mjs';
 
 let pass = 0, fail = 0;
 function ok(label, cond, info) {
@@ -316,6 +317,68 @@ console.log('\n[10. 화면 연결 — 이용 자격 · 등수 갱신 (12-07)]');
   ok('verify-api — gv_reverify 부름 · 내 신청에 checks · 심사 목록에 지금 인증 등수(prev)', /rpc\('gv_reverify', \{ p_shot: path, p_checks: checks \|\| null \}\)/.test(va) && /created_at,reviewed_at,checks'/.test(va) && /linked_at,prev'\)/.test(va));
   ok('엔진 부르기 — 로그인 정보(Authorization · apikey)를 붙임 · rcMyAccount 는 본인 연결 · 마지막 신청만', /h\.Authorization = "Bearer " \+ t/.test(api) && /h\.apikey = ENV\.VITE_SUPABASE_ANON_KEY/.test(api) && /from\("game_accounts"\)\.select\("prev,linked_at"\)\.eq\("user_id", u\.id\)/.test(api));
   ok('SQL — gv_reverify 는 연결된 사람만 · 닉네임 · 구단은 연결 그대로 · checks.reverify · 로그인한 사람만 부름', /if not found then raise exception '게임 계정 인증을 먼저/.test(sql) && /values \(me, acc\.nickname, acc\.team, p_shot, chk \|\| jsonb_build_object\('reverify', true\)\)/.test(sql) && /grant execute on function public\.gv_reverify\(text, jsonb\) to authenticated/.test(sql));
+}
+
+console.log('\n[9. 12-09 개선 — 승부 스킬 값어치 · 기록 명장면 · 화면]');
+{
+  // 4번 — '이 스킬이 승부를 바꿨다' = 승리 확률 몫 × 스킬 값어치(사이트 스킬 점수 ÷ 20, 0.3 ~ 1.5)
+  ok('스킬 값어치 배율 — 점수 ÷ 20 · 0.3 ~ 1.5 · 모르면 1', skillWorth(20) === 1 && skillWorth(2) === 0.3 && skillWorth(60) === 1.5 && skillWorth(null) === 1 && skillWorth(0) === 1);
+  const g2 = { n: 1, r: 'W', score: [3, 2], dsk: [{ side: 0, who: 'a', skill: '낮은스킬', gain: 0.3 }, { side: 0, who: 'b', skill: '높은스킬', gain: 0.2 }] };
+  const val = (d) => (d.skill === '낮은스킬' ? 5 : 30);
+  ok('값어치를 모르면 예전처럼 몫이 큰 스킬', seriesTurn([g2]).skill === '낮은스킬');
+  ok('값어치를 알면 낮은 스킬(5점)보다 높은 스킬(30점) — 0.3 × 0.3 < 0.2 × 1.5', seriesTurn([g2], val).skill === '높은스킬');
+  // 5번 — 기록에 남기는 명장면 한 줄 + 합계 → 작은 경기가 그래픽 셈(context)과 같은 숫자
+  const P = [{ ev: 'inn', i: 1, h: 'T' },
+    { i: 1, h: 'T', bat: 'A', pit: 'X', ev: '1B', s0: [0, 0], s1: [0, 0], pc: 4.2 },
+    { i: 1, h: 'T', bat: 'B', pit: 'X', ev: 'HR', s0: [0, 0], s1: [2, 0], pc: 3.4 },
+    { i: 1, h: 'B', bat: 'C', pit: 'Y', ev: 'GO', s0: [2, 0], s1: [2, 0], pc: 3.1 },
+    { i: 2, h: 'T', bat: 'A', pit: 'X', ev: 'GO', s0: [2, 0], s1: [2, 0], pc: 2.6 },
+    { i: 2, h: 'B', bat: 'D', pit: 'Y', ev: '2B', s0: [2, 0], s1: [2, 1], pc: 4.0 },
+    { i: 3, h: 'T', bat: 'B', pit: 'X', ev: 'BB', s0: [2, 1], s1: [2, 1], pc: 5.5 },
+    { i: 3, h: 'T', bat: 'A', pit: 'X', ev: 'HR', s0: [2, 1], s1: [4, 1], pc: 3.3, skills: [{ side: 0, who: 'A', skill: '백전노장', kind: '상황' }], wp0: 0.5, wp1: 0.8 },
+    { i: 3, h: 'B', bat: 'C', pit: 'Y', ev: 'K', s0: [4, 1], s1: [4, 1], pc: 4.1 }];
+  P.forEach((x, k) => { x.n = k; });
+  const game = { seed: 't:1', score: [4, 1], plays: P, highlights: [{ n: 7, wp0: 0.5, wp1: 0.8 }],
+    teams: [{ club: '기아', bats: [{ name: 'A', pname: 'A', club: '기아', pos: 'CF', slot: 1, skills: [{ name: '백전노장', lv: 8, kind: '상황', text: '…' }] }, { name: 'B', pname: 'B', club: '기아', pos: 'SS', slot: 2 }], pitchers: [{ name: 'Z', role: 'SP' }] },
+      { club: '두산', bats: [{ name: 'C', pname: 'C', club: '두산', pos: 'C', slot: 1 }], pitchers: [{ name: 'X', pname: 'X', club: '두산', role: 'SP', hand: '좌' }, { name: 'Y', role: 'RP' }] }] };
+  const v = vidOf(game, game.highlights[0]);
+  ok('기록 명장면 — 그 타석 줄 + 합계(이닝 점수 · 팀 안타 · 그 타자 오늘 타수 · 안타 · 투구 수 · 뒤 타석 · 결승)', v && v.n === 7 && v.p.bat === 'A' && v.pre.line[0].join() === '2' && v.pre.line[1].join() === '0,1'
+    && v.pre.hits.join() === '2,1' && v.pre.ab === 2 && v.pre.h === 1 && v.pre.pc === 16 && v.pre.tail === 1 && v.pre.hold === 1, v && v.pre);
+  const ros = rosterOf(game.teams, [v]);
+  ok('기록 선수 칸 — 타자는 모두 · 투수는 장면에 나온 사람만 · 스킬은 켜진 것만(글 포함)', ros[0].bats.length === 2 && ros[0].bats[0].skills[0].name === '백전노장' && !ros[0].bats[1].skills
+    && ros[1].pitchers.length === 1 && ros[1].pitchers[0].name === 'X' && ros[1].pitchers[0].hand === '좌' && ros[0].pitchers.length === 0);
+  const mini = vidGame(v, ros, game.seed, game.score);
+  const a = gfxContext(game, 7, { team: '기아' }, { team: '두산' }), b = gfxContext(mini.game, mini.n, { team: '기아' }, { team: '두산' });
+  const pick = (c) => JSON.stringify([c.board, c.bat.ab, c.bat.h, c.pit.pcBefore, c.pit.hand, c.gameEnd, c.s0, c.s1]);
+  ok('작은 경기 = 원래 경기의 그래픽 셈(점수판 · 오늘 기록 · 투구 수 · 손 · 경기 끝) · 장면 순번도 같음', pick(a) === pick(b) && mini.n === 7, [pick(a), pick(b), mini.n]);
+  // 양 팀에 같은 카드(같은 이름)가 있으면 그래픽은 둘 다 그 타자로 셈 — 안타는 팀마다 따로 남겨 팀 안타 수가 어긋나지 않게
+  const P2 = [{ i: 1, h: 'T', bat: 'S', pit: 'Y', ev: '1B', s0: [0, 0], s1: [0, 0], pc: 4 }, { i: 1, h: 'B', bat: 'Q', pit: 'X', ev: 'GO', s0: [0, 0], s1: [0, 0], pc: 3 },
+    { i: 2, h: 'T', bat: 'R', pit: 'Y', ev: 'GO', s0: [0, 0], s1: [0, 0], pc: 3 }, { i: 2, h: 'B', bat: 'S', pit: 'X', ev: 'HR', s0: [0, 0], s1: [0, 1], pc: 3, wp0: 0.5, wp1: 0.3 }];
+  P2.forEach((x, k) => { x.n = k; });
+  const game2 = { seed: 't:2', score: [0, 1], plays: P2, teams: [{ club: '기아', bats: [{ name: 'S', pos: 'LF', slot: 1 }, { name: 'R', pos: 'C', slot: 2 }], pitchers: [{ name: 'X', role: 'SP' }] },
+    { club: '두산', bats: [{ name: 'S', pos: 'RF', slot: 1 }, { name: 'Q', pos: 'SS', slot: 2 }], pitchers: [{ name: 'Y', role: 'SP' }] }] };
+  const v2 = vidOf(game2, { n: 3 }), m2 = vidGame(v2, rosterOf(game2.teams, [v2]), game2.seed, game2.score);
+  ok('같은 이름 타자가 양 팀에 — 팀 안타 · 오늘 기록이 그래픽 셈과 같음', pick(gfxContext(game2, 3, {}, {})) === pick(gfxContext(m2.game, m2.n, {}, {})) && v2.pre.bh.join() === '1,0',
+    [pick(gfxContext(game2, 3, {}, {})), pick(gfxContext(m2.game, m2.n, {}, {}))]);
+  // 기록 — 연습 1경기도 최근 경기에 · 🎬 묶음은 최근 RC.keepVid 번만
+  let st = rcEmpty(244);
+  for (let k = 0; k < RC.keepVid + 2; k++) {
+    const sum = gameSummary(Object.assign({}, game, { seed: 'o:' + k }), 1);
+    st = applyRun(st, { id: 'o-' + k, at: '2026-12-09T0' + k + ':00:00Z', kind: 'one', season: 244, opp: 's244_001', oppTeam: '두산', oppLabel: '연습 · 두산', games: [sum], ros: ros }).state;
+  }
+  ok('연습 1경기 기록 — 새것이 앞 · 명장면 글 · 🎬 묶음은 최근 ' + RC.keepVid + '경기만', st.ones.length === RC.keepVid + 2 && st.ones[0].id === 'o-' + (RC.keepVid + 1) && !!st.ones[0].hl
+    && st.ones.filter((x) => x.vid && x.ros).length === RC.keepVid && !st.ones[RC.keepVid].vid && !!st.ones[RC.keepVid].hl && st.practice.one === RC.keepVid + 2);
+  // 화면 연결
+  const dm = read('src/deck-manager.jsx'), ui = read('src/ranker-dojo.jsx');
+  ok('라인업 위 — 가중치 세 줄(WeightRows) · 도장깨기 단추(볼 수 있는 사람만, 아니면 in100)', /<WeightRows w=\{wNow\} sp=\{wSp\} rp=\{wRp\}/.test(dm) && /var dojoBtnOn=rcVisible\(isAdmin\);/.test(dm)
+    && /p\.onDojo \? <DojoBtn isNew=\{p\.dojoNew\} onClick=\{p\.onDojo\} \/> : p\.onIn100 && <In100Btn/.test(dm) && /onDojo=\{dojoBtnOn \? openDojo : null\}/.test(dm));
+  ok('그래픽엔 작은 사진 · 스킬 값어치는 사이트 점수(getSkillScore)', /gphoto: function \(n, t\) \{ return cardPhoto\(getPhotoUrl\(n, t\)\); \}/.test(dm) && /skVal: function \(nm, lv, pt\) \{ return getSkillScore\(nm, lv, pt, false\); \}/.test(dm)
+    && /function gfxPhoto\(t\)/.test(ui));
+  ok('시리즈 2 ~ 5차전 그래픽에 선수 칸(+ 그 판 선발) — 명장면 · 중계 · 무대', /function withTeams\(g, teams\)/.test(ui) && /setGfx\(\{ game: withTeams\(gm, \(S\.games\[0\] \|\| \{\}\)\.teams\)/.test(ui)
+    && /<GfxStage res=\{gres\}/.test(ui) && /<GfxModal game=\{gres\}/.test(ui) && /g\.sps/.test(ui));
+  ok('중계 화면 PC — 위 한 줄 · 문자 중계 메인 · 오른쪽 🎬 창(자동 재생 · 30초 안전망) · 폰은 덮개 창', /className="rcd-gv"/.test(ui) && /<GfxInline key=\{vid\.key\}/.test(ui) && /localStorage\.getItem\("rcd-auto"\)/.test(ui)
+    && /30000/.test(ui) && /<WpChart res=\{res\} upto=\{upto\} mob=\{p\.mob\} mini \/>/.test(ui) && /prefers-reduced-motion: reduce/.test(ui) && /inf\.paused && !inf\.ended/.test(ui));
+  ok('기록 — 최근 경기(경기마다 명장면 · 🎬)', /<RecentGames st=\{st\}/.test(ui) && /vidGame\(g\.vid, ros, g\.seed, g\.sc\)/.test(ui));
 }
 
 console.log(`\n결과: ${pass} 통과 / ${fail} 실패\n`);

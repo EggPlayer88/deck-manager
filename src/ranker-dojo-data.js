@@ -20,6 +20,8 @@ export var RC = {
   oddsN: 300,         /* 도장 승률 — 도장마다 이만큼 돌린다(오차 ±2.8%p) */
   manyN: 100,         /* 연습경기 '100경기 분석' */
   keepSeries: 30,     /* 최근 시리즈 몇 개까지 남기나 */
+  keepOnes: 10,       /* 최근 연습 1경기 몇 개까지 남기나(기록 › 최근 경기, 12-09) */
+  keepVid: 5,         /* 🎬 다시 보기 묶음(장면 한 줄 + 선수 칸)은 최근 도전 5번 · 연습 5경기만 — 서버 기록 크기(12-09) */
   keepRuns: 400,      /* 같은 기록을 두 번 세지 않으려고 기억하는 id 수 */
   keepDays: 60,
   totMax: 10500       /* 이보다 큰 TOTAL 은 게임에서 나올 수 없는 숫자 — 엔진에 안 보내고 고쳐 달라고 알린다
@@ -202,7 +204,7 @@ export function gameSummary(res, n) {
   var hl = (res.highlights || []).slice().sort(function (a, b) { return Math.abs((b.wp1 || 0) - (b.wp0 || 0)) - Math.abs((a.wp1 || 0) - (a.wp0 || 0)); }).slice(0, 3)
     .map(function (h) { return { t: h.text, i: h.i, h: h.h, ev: h.ev, bat: h.bat, d: r3((h.wp1 || 0) - (h.wp0 || 0)) }; });
   var dsk = (res.decisive_skills || []).map(function (d) {
-    return { side: d.side, who: d.who, skill: d.skill, why: d.why || "", i: d.i, h: d.h, bat: d.bat, ev: d.ev, evw: d.ev_without, gain: r3(d.gain) };
+    return { side: d.side, who: d.who, skill: d.skill, kind: d.kind || "", why: d.why || "", i: d.i, h: d.h, bat: d.bat, ev: d.ev, evw: d.ev_without, gain: r3(d.gain) };
   });
   var wpa = (res.wpa || []).filter(function (x) { return mine[x.who]; }).map(function (x) { return { who: x.who, v: r3(x.wpa) }; });
   return {
@@ -211,10 +213,96 @@ export function gameSummary(res, n) {
     dec: res.dec || {},
     bat: (box.bat[0] || []).map(function (b) { return Object.assign({ name: b.name, pos: b.pos }, pick(b, BAT_K)); }),
     pit: (box.pit[0] || []).map(function (p) { return Object.assign({ name: p.name, role: p.role }, pick(p, PIT_K)); }),
-    hl: hl, dsk: dsk, wpa: wpa, worst: worst, lead: lead,
+    hl: hl, dsk: dsk, wpa: wpa, worst: worst, lead: lead, vid: vidOf(res, (res.highlights || []).slice().sort(function (a, b) { return Math.abs((b.wp1 || 0) - (b.wp0 || 0)) - Math.abs((a.wp1 || 0) - (a.wp0 || 0)); })[0]),
     rare: (res.rare || []).filter(function (x) { return x.side === 0; }).map(function (x) { return x.kind; })
   };
 }
+
+/* ── 기록에서 다시 볼 명장면 하나 (12-09 사용자: "기록에서 지난 경기들 기록과 함께 경기당 명장면 하나씩 정도는 볼 수 있게") ──
+   경기 전체(약 50KB)를 서버 기록에 둘 수는 없어서, 그 타석 한 줄 + 그래픽이 앞 타석들로 세는 합계만 남긴다
+   (이닝별 점수 · 팀 안타 · 그 타자 오늘 타수 · 안타 · 그 투수 투구 수 · 뒤에 타석이 더 있나). 셈은 그래픽 play_plan.context 와 같다.
+   다시 볼 때 vidGame 이 이 합계로 앞 타석을 만들어 '작은 경기'로 넘긴다 — 점수판 · 오늘 기록 · 투구 수가 원래 경기와 같게 나온다 */
+var VID_KEYS = ["i", "h", "o0", "b0", "s0", "bat", "slot", "pit", "ev", "type", "pos", "ang", "dist", "dp", "sf", "rbi", "scored", "o1", "b1", "s1", "pc", "wp0", "wp1", "li", "walkoff"];
+var isHit = function (ev) { return ev === "1B" || ev === "2B" || ev === "3B" || ev === "HR"; };
+export function vidOf(res, h) {
+  var P = (res && res.plays) || [], n = h && typeof h.n === "number" ? h.n : -1, p = P[n];
+  if (!p || !p.bat) return null;
+  var q = {}; VID_KEYS.forEach(function (k) { if (p[k] !== undefined) q[k] = p[k]; });   /* 빈칸(null)도 그대로 — 그래픽 대본이 원래와 글자까지 같게 */
+  q.skills = (p.skills || []).map(function (s) { return { side: s.side, who: s.who, skill: s.skill, kind: s.kind, why: s.why || "" }; });
+  var cf = (p.cf || []).filter(function (c) { return c && c.flip; });
+  if (cf.length) q.cf = cf;
+  var line = [[], []], hits = [0, 0], ab = 0, hh = 0, bh = [0, 0], pc = 0;   /* bh — 그 이름 타자의 안타를 팀마다(양 팀에 같은 카드면 그래픽은 둘 다 셈) */
+  for (var i = 0; i < n; i++) {
+    var x = P[i]; if (!x || !("bat" in x)) continue;
+    var s = x.h === "T" ? 0 : 1;
+    if (x.bat === p.bat) { if (x.ev !== "BB" && x.ev !== "HBP" && !x.sf) ab++; if (isHit(x.ev)) { hh++; bh[s]++; } }
+    if (x.pit === p.pit) pc += x.pc || 0;
+    if (isHit(x.ev)) hits[s]++;
+    var r = (x.s1 ? x.s1[s] : 0) - (x.s0 ? x.s0[s] : 0);
+    if (r > 0) line[s][x.i - 1] = (line[s][x.i - 1] || 0) + r;
+  }
+  var tail = P.slice(n + 1).some(function (x) { return x && ("bat" in x || x.ev === "sb" || x.ev === "cs"); });
+  /* '결승' 앞말 — 그래픽은 뒤 타석 내내 앞서고 이겼는지를 본다(play_plan textPlan holds) → 그 답만 남긴다 */
+  var sd = p.h === "T" ? 0 : 1, fin = (res && res.score) || p.s1 || [0, 0], hold = fin[sd] > fin[1 - sd];
+  P.slice(n + 1).forEach(function (x) { if (x && x.s1 && !(x.s1[sd] > x.s1[1 - sd])) hold = false; });
+  var dense = function (L) { var o = []; for (var k = 0; k < L.length; k++) o.push(L[k] || 0); return o; };
+  return { n: n, p: q, pre: { line: [dense(line[0]), dense(line[1])], hits: hits, ab: ab, h: hh, bh: bh, pc: Math.round(pc), tail: tail ? 1 : 0, hold: hold ? 1 : 0 } };
+}
+/* 기록의 명장면 → 그래픽에 넘길 작은 경기 { game, n } — 앞 타석은 합계로 만든 줄. 그래픽 context 가 세는 숫자(이닝별 점수 · 팀 안타 ·
+   그 타자 오늘 타수 · 안타 · 그 투수 투구 수)가 원래와 같게. 점수 줄에 안타 · 타수를 얹어 줄 수를 원래 타석 수 아래로 두고,
+   빈 줄({})로 앞을 채워 장면 순번을 원래와 같게 한다 — 그래픽 꾸밈(카메라 · 몸짓)이 rnd(씨앗, 순번)이라 원래 그림과 같다 */
+export function vidGame(v, ros, seed, score) {
+  if (!v || !v.p) return null;
+  var p = v.p, pre = v.pre || {}, off = p.h === "T" ? 0 : 1, H = function (s) { return s ? "B" : "T"; }, rows = [];
+  [0, 1].forEach(function (s) {
+    var mine = [];
+    ((pre.line || [])[s] || []).forEach(function (r, k) { if (r > 0) mine.push({ s: s, i: k + 1, r: r }); });
+    var ev = [], hs = (pre.hits || [])[s] || 0, k;
+    var mb = pre.bh ? pre.bh[s] || 0 : s === off ? pre.h || 0 : 0;   /* 그 이름 타자의 안타 — 그 팀 쪽에 */
+    for (k = 0; k < mb; k++) ev.push("bh"); for (k = 0; k < hs - mb; k++) ev.push("h");
+    if (s === off) for (k = 0; k < Math.max(0, (pre.ab || 0) - (pre.h || 0)); k++) ev.push("ab");
+    ev.forEach(function (e, j) { if (j < mine.length) mine[j].e = e; else mine.push({ s: s, i: 1, r: 0, e: e }); });
+    rows = rows.concat(mine);
+  });
+  if (pre.pc) { var pr = rows.filter(function (x) { return x.s === off; })[0]; if (pr) pr.pc = pre.pc; else rows.push({ s: off, i: 1, r: 0, pc: pre.pc }); }
+  var out = rows.map(function (x) {
+    var s1 = [0, 0]; s1[x.s] = x.r;
+    var o = { i: x.i, h: H(x.s), bat: x.e === "bh" || x.e === "ab" ? p.bat : "", pit: x.pc ? p.pit : "", ev: x.e === "bh" || x.e === "h" ? "1B" : "GO", s0: [0, 0], s1: s1 };
+    if (x.pc) o.pc = x.pc;
+    return o;
+  });
+  while (typeof v.n === "number" && out.length < v.n) out.unshift({});
+  var n = out.length; out.push(p);
+  if (pre.tail) out.push({ i: p.i, h: p.h, bat: "", pit: "", ev: "GO", s0: [0, 0], s1: pre.hold && score ? score.slice() : [0, 0] });
+  return { game: { seed: seed || "", score: score || [0, 0], teams: ros || null, plays: out }, n: n };
+}
+/* 기록용 선수 칸 — 엔진 teams 에서 그래픽이 쓰는 칸만(이름 · 사진 이름 · 구단 · 자리 · 타순 · 손), 투수는 남긴 장면에 나온 사람만, 스킬은 그 장면에 켜진 것만(글 포함) */
+export function rosterOf(teams, vids) {
+  if (!teams || !teams.length) return null;
+  var usedP = {}, usedS = {};
+  (vids || []).forEach(function (v) {
+    if (!v || !v.p) return; usedP[v.p.pit] = 1;
+    (v.p.skills || []).concat(v.p.cf || []).forEach(function (s) { usedS[s.side + "|" + s.who + "|" + s.skill] = 1; usedP[s.who] = 1; });   /* 스킬 주인(마운드에 없는 투수도) */
+  });
+  return teams.slice(0, 2).map(function (t, side) {
+    t = t || {};
+    var one = function (e, pit) {
+      var o = { name: e.name, pname: e.pname, club: e.club };
+      if (pit) o.role = e.role; else { o.pos = e.pos; o.slot = e.slot; }
+      if (e.hand) o.hand = e.hand;
+      var sk = (e.skills || []).filter(function (s) { return usedS[side + "|" + e.name + "|" + s.name]; }).map(function (s) { return { name: s.name, lv: s.lv, kind: s.kind, text: s.text }; });
+      if (sk.length) o.skills = sk;
+      return o;
+    };
+    return { club: t.club, bats: (t.bats || []).map(function (e) { return one(e, false); }), pitchers: (t.pitchers || []).filter(function (e) { return usedP[e.name]; }).map(function (e) { return one(e, true); }) };
+  });
+}
+/* 오래된 기록의 🎬 묶음은 지운다(최근 RC.keepVid 번만) — 글 한 줄(hl)은 남김 */
+function trimVid(s) {
+  (s.series || []).forEach(function (x, i) { if (i >= RC.keepVid && x) { delete x.ros; (x.games || []).forEach(function (g) { if (g) delete g.vid; }); } });
+  (s.ones || []).forEach(function (x, i) { if (i >= RC.keepVid && x) { delete x.ros; delete x.vid; } });
+}
+var hlOf = function (g) { var h = g && g.hl && g.hl[0]; return h ? { t: h.t, h: h.h, d: h.d } : null; };
 
 /* 시리즈 MVP — 내 선수 WPA(승리 확률을 얼마나 올렸나) 합이 가장 큰 선수. 같은 시리즈 타격 · 투구 한 줄도 */
 export function seriesMvp(games) {
@@ -233,18 +321,23 @@ export function seriesMvp(games) {
     : isPit ? ipText(p.outs) + "이닝 " + p.er + "자책 " + p.k + "삼진" + (p.apps > 1 ? " (" + p.apps + "경기)" : "") : "";
   return { who: best.who, wpa: r3(best.v), line: line, bat: isBat };
 }
-/* 승부를 바꾼 스킬 — 이긴 판의 내 스킬 먼저, 없으면 진 판의 상대 스킬 */
-export function seriesTurn(games) {
-  var gs = games || [];
-  var take = function (g, d) { return Object.assign({ n: g.n, score: g.score, r: g.r }, d); };
-  var i, j, g, d;
-  var won = gs.filter(function (x) { return x.r === "W"; }).sort(function (a, b) { return maxGain(b, 0) - maxGain(a, 0); });
-  for (i = 0; i < won.length; i++) { g = won[i]; for (j = 0; j < (g.dsk || []).length; j++) { d = g.dsk[j]; if (d.side === 0) return take(g, d); } }
-  var lost = gs.filter(function (x) { return x.r === "L"; });
-  for (i = 0; i < lost.length; i++) { g = lost[i]; for (j = 0; j < (g.dsk || []).length; j++) { d = g.dsk[j]; if (d.side === 1) return take(g, Object.assign({ opp: true }, d)); } }
-  return null;
+/* 스킬 값어치 배율 — 사이트 스킬 점수(그 레벨) ÷ 20, 0.3 ~ 1.5 (점수 표 중간값 약 15 · 상위 10% 약 25). 점수를 모르면 1 */
+export function skillWorth(v) { return typeof v === "number" && isFinite(v) && v > 0 ? Math.max(0.3, Math.min(1.5, v / 20)) : 1; }
+/* 승부를 바꾼 스킬 — 이긴 판의 내 스킬 먼저, 없으면 진 판의 상대 스킬.
+   그 안에서 고르는 잣대(12-09 사용자: "가치가 낮은 스킬이 뜨면 이상" · "늘 항상 좋은 스킬은 안 뜬다"):
+   승리 확률을 바꾼 몫(gain) × 스킬 값어치(skillWorth(valOf(d))) 가 가장 큰 것. valOf 가 없으면 gain 만(예전과 같은 답) */
+export function seriesTurn(games, valOf) {
+  var gs = games || [], best = null;
+  var take = function (g, d, opp) {
+    var v = null; try { v = valOf ? valOf(d) : null; } catch (e) { v = null; }
+    var w = (d.gain || 0) * skillWorth(v);
+    if (!best || w > best.w) best = { w: w, g: g, d: d, opp: opp };
+  };
+  gs.forEach(function (g) { if (g.r === "W") (g.dsk || []).forEach(function (d) { if (d.side === 0) take(g, d, false); }); });
+  if (!best) gs.forEach(function (g) { if (g.r === "L") (g.dsk || []).forEach(function (d) { if (d.side === 1) take(g, d, true); }); });
+  if (!best) return null;
+  return Object.assign({ n: best.g.n, score: best.g.score, r: best.g.r }, best.opp ? { opp: true } : {}, best.d);
 }
-function maxGain(g, side) { return (g.dsk || []).filter(function (d) { return d.side === side; }).reduce(function (a, d) { return Math.max(a, d.gain || 0); }, 0); }
 /* 선발 로테이션 — 판마다 내 선발(그 판의 첫 투수) 한 줄 */
 export function spRotation(games) {
   return (games || []).map(function (g) {
@@ -291,7 +384,7 @@ function emptyRec() {
     best: {}, streak: { cur: 0, best: 0 } };
 }
 export function rcEmpty(season) {
-  return { v: RC.v, season: season || 0, dojo: {}, rec: emptyRec(), series: [], runIds: [], ach: {}, days: [], flips: 0,
+  return { v: RC.v, season: season || 0, dojo: {}, rec: emptyRec(), series: [], ones: [], runIds: [], ach: {}, days: [], flips: 0,
     practice: { one: 0, many: 0 }, pred: { n: 0, hit: 0, streak: 0, best: 0 }, past: {} };
 }
 /* 저장본 → 지금 판 모양(빠진 칸 채우기). 시즌이 다르면 도장 진행을 past 로 옮기고 새로 */
@@ -301,7 +394,7 @@ export function rcNormalize(st, season) {
   if (!s.rec.best || typeof s.rec.best !== "object") s.rec.best = {};
   if (!s.rec.streak || typeof s.rec.streak !== "object") s.rec.streak = { cur: 0, best: 0 };
   ["dojo", "ach", "past"].forEach(function (k) { if (!s[k] || typeof s[k] !== "object" || Array.isArray(s[k])) s[k] = {}; });
-  ["series", "runIds", "days"].forEach(function (k) { if (!Array.isArray(s[k])) s[k] = []; });
+  ["series", "ones", "runIds", "days"].forEach(function (k) { if (!Array.isArray(s[k])) s[k] = []; });
   if (!s.practice || typeof s.practice !== "object") s.practice = { one: 0, many: 0 };
   if (!s.pred || typeof s.pred !== "object") s.pred = { n: 0, hit: 0, streak: 0, best: 0 };
   if (season && s.season && s.season !== season) {
@@ -442,10 +535,21 @@ export function applyRun(state, run) {
     var mvp = seriesMvp(games);
     s.series.unshift({ id: run.id, at: run.at, dojo: run.dojo, opp: run.opp, team: run.oppTeam || "", seq: ss.seq, w: ss.w, l: ss.l, won: ss.won,
       perfect: fl.perfect, unbeaten: fl.unbeaten, reverse: fl.reverse, mvp: mvp ? mvp.who : "", snap: run.snap || "",
-      games: games.map(function (g) { return { r: g.r, sc: g.score, inn: g.innings, seed: g.seed }; }) });
+      games: games.map(function (g) { var o = { r: g.r, sc: g.score, inn: g.innings, seed: g.seed }, h = hlOf(g); if (h) o.hl = h; if (g.vid) o.vid = g.vid; return o; }) });
+    if (run.ros) s.series[0].ros = run.ros;
     if (s.series.length > RC.keepSeries) s.series = s.series.slice(0, RC.keepSeries);
   }
-  if (run.kind === "one") s.practice.one++;
+  if (run.kind === "one") {
+    s.practice.one++;
+    var g1 = games[0];
+    if (g1) {   /* 기록 › 최근 경기(12-09) — 연습 1경기도 경기마다 명장면 하나 */
+      var o1 = { id: run.id, at: run.at, opp: run.opp, team: run.oppTeam || "", label: run.oppLabel || "", r: g1.r, sc: g1.score, inn: g1.innings, seed: g1.seed }, h1 = hlOf(g1);
+      if (h1) o1.hl = h1; if (g1.vid) o1.vid = g1.vid; if (run.ros) o1.ros = run.ros;
+      s.ones.unshift(o1);
+      if (s.ones.length > RC.keepOnes) s.ones = s.ones.slice(0, RC.keepOnes);
+    }
+  }
+  trimVid(s);
   if (run.kind === "many") s.practice.many++;
   if (run.kind === "pred") {
     var hit = run.pred === run.actual;
