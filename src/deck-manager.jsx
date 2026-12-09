@@ -383,7 +383,21 @@ var ENHANCE = {
   "올스타":{"파워":[0,0,0,0,10,14,16,18,20,24],"정확":[0,0,0,0,10,12,16,18,22,24],"선구":[0,0,0,0,10,12,14,18,20,22],"인내":[0,0,0,0,10,12,14,16,18,20],"변화":[0,0,0,0,10,12,14,16,18,20],"구위":[0,0,0,0,10,12,14,18,20,22],"제구":[0,0,0,0,10,12,16,18,22,24],"구속":[0,0,0,0,10,14,16,18,20,24]},
 };
 var ENHANCE_LEVELS = ["5강","6강","7강","8강","9강","10강","1각성","2각성","3각성","4각성","5각성","6각성","7각성","8각성","9각성"];
-function getEnhVal(ct, stat, enh) { var t = ENHANCE[ct]; if (!t||!t[stat]) return 0; var i = ENHANCE_LEVELS.indexOf(enh); if (i<0) return 0; var ai=i+4; var a=t[stat]; return ai>=a.length?(a[a.length-1]||0):(a[ai]||0); }
+/* 별이 5개보다 적은 카드는 게임에서 강화 때 덜 오른다 — 위 5성 표에서 뺄 값 (5강 ~ 10강 × 칸 6개).
+   게임 '강화 능력치 표' 종류 × 별 14가지(2026-11-20 LD 화면, 덱관리/data/velocity/enh_table_game.json '사이트가 더 준 값').
+   칸 차례: 파워·구속 / 정확·제구 / 선구·구위 / 주루·변화 / 인내·지구력 / 수비. 예) 라이브 4성 10강 = 파 14 · 정 14 · 선 12 · 인 10 (5성은 24 · 24 · 22 · 20).
+   전에는 별을 안 봐서 4성도 5성 보너스를 받았다 (2026-12-09 고객센터 e1c2a34a — 4성 V1 이 5성 올스타보다 높게 나옴).
+   각성 단계는 10강 차이를 그대로 뺀다 — 각성으로 오르는 몫은 별과 상관없다고 본다(4성 골글 각성, 추정). 별을 모르면(없음 · 5) 5성 그대로 */
+var ENH_STAR_LESS = {
+  "시즌": { 3: [[4,5,4,5,4,5], [4,6,6,6,6,6], [5,6,7,8,7,8], [7,7,8,9,9,9], [8,8,9,11,10,11], [9,9,11,12,12,12]], 4: [[3,3,3,3,3,3], [4,4,4,4,4,4], [5,5,5,5,5,5], [6,6,6,6,6,6], [7,7,7,7,7,7], [8,8,8,8,8,8]] },
+  "라이브": { 1: [[7,8,7,8,7,8], [9,9,9,9,9,9], [10,11,10,11,10,11], [12,12,12,12,12,12], [13,14,13,14,13,14], [15,15,15,15,15,15]], 2: [[7,8,7,8,7,8], [9,9,9,9,9,9], [10,11,10,11,10,11], [12,12,12,12,12,12], [13,14,13,14,13,14], [15,15,15,15,15,15]], 3: [[7,8,7,8,7,8], [9,9,9,9,9,9], [10,11,10,11,10,11], [12,12,12,12,12,12], [13,14,13,14,13,14], [15,15,15,15,15,15]], 4: [[5,5,5,5,5,5], [6,6,6,6,6,6], [7,7,7,7,7,7], [8,8,8,8,8,8], [9,9,9,9,9,9], [10,10,10,10,10,10]] },
+  "골든글러브": { 4: [[5,5,5,5,5,5], [6,6,6,6,6,6], [7,7,7,7,7,7], [8,8,8,8,8,8], [9,9,9,9,9,9], [10,10,10,10,10,10]] }
+};
+var ENH_STAR_COL = { "파워": 0, "구속": 0, "정확": 1, "제구": 1, "선구": 2, "구위": 2, "주루": 3, "변화": 3, "인내": 4, "지구력": 4, "수비": 5 };
+function getEnhVal(ct, stat, enh, stars) { var t = ENHANCE[ct]; if (!t||!t[stat]) return 0; var i = ENHANCE_LEVELS.indexOf(enh); if (i<0) return 0; var ai=i+4; var a=t[stat]; var v = ai>=a.length?(a[a.length-1]||0):(a[ai]||0);
+  var by = ENH_STAR_LESS[ct], rows = by && by[Number(stars)], col = ENH_STAR_COL[stat];
+  if (rows && col !== undefined) v = Math.max(0, v - (rows[Math.min(i, rows.length - 1)][col] || 0));
+  return v; }
 
 /* Skill system: supports old [num,...] and new [{p,a,e},...] format */
 var SKILL_DATA = null;
@@ -1164,11 +1178,11 @@ function calcBat(pl,lu,sdB){
   if(!pl||!lu)return{power:0,accuracy:0,eye:0,total:0,skillScore:0};
   var w=getW();var sb=sdB||{p:0,a:0,e:0,n:0};
   var faAdj=teamFlagStatAdj(pl);
-  var fP=(pl.power||0)+getEnhVal(pl.cardType,"파워",lu.enhance||"")+(lu.trainP||0)+(pl.specPower||0)+sb.p+faAdj;
-  var fA=(pl.accuracy||0)+getEnhVal(pl.cardType,"정확",lu.enhance||"")+(lu.trainA||0)+(pl.specAccuracy||0)+sb.a+faAdj;
-  var fE=(pl.eye||0)+getEnhVal(pl.cardType,"선구",lu.enhance||"")+(lu.trainE||0)+(pl.specEye||0)+sb.e+faAdj;
+  var fP=(pl.power||0)+getEnhVal(pl.cardType,"파워",lu.enhance||"",pl.stars)+(lu.trainP||0)+(pl.specPower||0)+sb.p+faAdj;
+  var fA=(pl.accuracy||0)+getEnhVal(pl.cardType,"정확",lu.enhance||"",pl.stars)+(lu.trainA||0)+(pl.specAccuracy||0)+sb.a+faAdj;
+  var fE=(pl.eye||0)+getEnhVal(pl.cardType,"선구",lu.enhance||"",pl.stars)+(lu.trainE||0)+(pl.specEye||0)+sb.e+faAdj;
   /* 260814 시트: 인내 × 0.15 */
-  var fN=(pl.patience||0)+getEnhVal(pl.cardType,"인내",lu.enhance||"")+(lu.trainN||0)+(pl.specPatience||0)+(sb.n||0)+faAdj;
+  var fN=(pl.patience||0)+getEnhVal(pl.cardType,"인내",lu.enhance||"",pl.stars)+(lu.trainN||0)+(pl.specPatience||0)+(sb.n||0)+faAdj;
   var pts=(sb.ptSkills)||[];
   var mn=isLvManual(pl);
   /* 연구소 티어는 스킬 이름·레벨로 원하는 점수를 정확히 만들 수 없어 점수를 그대로 받는다.
@@ -1288,12 +1302,12 @@ function calcPit(pl,lu,sdB){
   if(!pl||!lu)return{change:0,stuff:0,control:0,speed:0,total:0,skillScore:0};
   var sb=sdB||{c:0,s:0};
   var faAdjP=teamFlagStatAdj(pl);
-  var fC=(pl.change||0)+getEnhVal(pl.cardType,"변화",lu.enhance||"")+(lu.trainC||0)+(pl.specChange||0)+sb.c+faAdjP;
-  var fS=(pl.stuff||0)+getEnhVal(pl.cardType,"구위",lu.enhance||"")+(lu.trainS||0)+(pl.specStuff||0)+sb.s+faAdjP;
+  var fC=(pl.change||0)+getEnhVal(pl.cardType,"변화",lu.enhance||"",pl.stars)+(lu.trainC||0)+(pl.specChange||0)+sb.c+faAdjP;
+  var fS=(pl.stuff||0)+getEnhVal(pl.cardType,"구위",lu.enhance||"",pl.stars)+(lu.trainS||0)+(pl.specStuff||0)+sb.s+faAdjP;
   /* 제구 — v1.1 부터 점수에 들어간다(선발 · 불펜 0.25). 강화 · 훈련 · 특훈 · 세트덱 · 시너지 · 유니폼 · 주장 · 포지션 특훈 · POTM 이 다 오르게 한다 */
-  var fCtl=(pl.control||0)+getEnhVal(pl.cardType,"제구",lu.enhance||"")+(lu.trainCtl||0)+(pl.specControl||0)+(sb.ctl||0)+faAdjP;
+  var fCtl=(pl.control||0)+getEnhVal(pl.cardType,"제구",lu.enhance||"",pl.stars)+(lu.trainCtl||0)+(pl.specControl||0)+(sb.ctl||0)+faAdjP;
   /* 구속 (2026-11-20) — 제구와 같은 길로 오른다(기본 · 강화 · 각성 · 훈련 · 특훈 · 세트덱 · 시너지 · 유니폼 · 주장 · 포지션 특훈 · POTM · FA). 점수엔 가중치 vel(지금 0)만큼 */
-  var fVel=(pl.speed||0)+getEnhVal(pl.cardType,"구속",lu.enhance||"")+(lu.trainVel||0)+(pl.specVel||0)+(sb.vel||0)+faAdjP;
+  var fVel=(pl.speed||0)+getEnhVal(pl.cardType,"구속",lu.enhance||"",pl.stars)+(lu.trainVel||0)+(pl.specVel||0)+(sb.vel||0)+faAdjP;
   var pt=pl.position==="선발"?"선발":pl.position==="마무리"?"마무리":"중계";
   var w=getPW(pt);
   var ptsP=(sb.ptSkills)||[];
@@ -1771,14 +1785,14 @@ function calcSDBonus(pl, slot, sdState, totalSP, batOrderIdx) {
     if (srcs.length) {
       var lu0 = lineupLu(pl), en0 = lu0.enhance || "", fa0 = teamFlagStatAdj(pl);
       leadMine = isBat
-        ? { p: (pl.power||0)+getEnhVal(ct,"파워",en0)+(lu0.trainP||0)+(pl.specPower||0)+bp+fa0,
-            a: (pl.accuracy||0)+getEnhVal(ct,"정확",en0)+(lu0.trainA||0)+(pl.specAccuracy||0)+ba+fa0,
-            e: (pl.eye||0)+getEnhVal(ct,"선구",en0)+(lu0.trainE||0)+(pl.specEye||0)+be+fa0,
-            n: (pl.patience||0)+getEnhVal(ct,"인내",en0)+(lu0.trainN||0)+(pl.specPatience||0)+bn+fa0 }
-        : { c: (pl.change||0)+getEnhVal(ct,"변화",en0)+(lu0.trainC||0)+(pl.specChange||0)+pc+fa0,
-            s: (pl.stuff||0)+getEnhVal(ct,"구위",en0)+(lu0.trainS||0)+(pl.specStuff||0)+ps+fa0,
-            ctl: (pl.control||0)+getEnhVal(ct,"제구",en0)+(lu0.trainCtl||0)+(pl.specControl||0)+S.ctl+fa0,
-            vel: (pl.speed||0)+getEnhVal(ct,"구속",en0)+(lu0.trainVel||0)+(pl.specVel||0)+S.vel+fa0 };
+        ? { p: (pl.power||0)+getEnhVal(ct,"파워",en0,pl.stars)+(lu0.trainP||0)+(pl.specPower||0)+bp+fa0,
+            a: (pl.accuracy||0)+getEnhVal(ct,"정확",en0,pl.stars)+(lu0.trainA||0)+(pl.specAccuracy||0)+ba+fa0,
+            e: (pl.eye||0)+getEnhVal(ct,"선구",en0,pl.stars)+(lu0.trainE||0)+(pl.specEye||0)+be+fa0,
+            n: (pl.patience||0)+getEnhVal(ct,"인내",en0,pl.stars)+(lu0.trainN||0)+(pl.specPatience||0)+bn+fa0 }
+        : { c: (pl.change||0)+getEnhVal(ct,"변화",en0,pl.stars)+(lu0.trainC||0)+(pl.specChange||0)+pc+fa0,
+            s: (pl.stuff||0)+getEnhVal(ct,"구위",en0,pl.stars)+(lu0.trainS||0)+(pl.specStuff||0)+ps+fa0,
+            ctl: (pl.control||0)+getEnhVal(ct,"제구",en0,pl.stars)+(lu0.trainCtl||0)+(pl.specControl||0)+S.ctl+fa0,
+            vel: (pl.speed||0)+getEnhVal(ct,"구속",en0,pl.stars)+(lu0.trainVel||0)+(pl.specVel||0)+S.vel+fa0 };
       leadG = leaderGains(isBat, leadMine, srcs);
       addB(leadG);
     }
@@ -10200,7 +10214,7 @@ function dexHay(sp) {
    "9각성" 을 넣어도 그 카드의 최대치가 나온다 (2026-09-23 사용자 요청) */
 function dexScore(sp, w) {
   var ct = sp.cardType;
-  var e = function (stat) { return getEnhVal(ct, stat, "9각성"); };
+  var e = function (stat) { return getEnhVal(ct, stat, "9각성", sp.stars); };
   return sp.role === "타자"
     ? ((sp.power || 0) + e("파워")) * w.p + ((sp.accuracy || 0) + e("정확")) * w.a
       + ((sp.eye || 0) + e("선구")) * w.e + ((sp.patience || 0) + e("인내")) * w.n
@@ -10542,7 +10556,7 @@ function rcDeckSnapshot(players, lm, sdState) {
   /* 주루 · 수비 · 지구력 — 위 설명의 추정. ref = 강화 기준 줄(타자 인내 · 투수 변화), ex = 주 능력치 덧붙이기 평균 */
   var SUB = { run: [9, 0.862], bdef: [8, 0.848], sta: [9, 0.823], pdef: [6, 0.664] };
   var mean = function (a) { return a.reduce(function (t, x) { return t + (x || 0); }, 0) / a.length; };
-  var sub = function (p, key, ref, enh, ex, k) { return Math.round(Math.max(1, Math.min(300, (p[key] || 0) + getEnhVal(p.cardType, ref, enh || "") + teamFlagStatAdj(p) + SUB[k][0] + SUB[k][1] * ex))); };
+  var sub = function (p, key, ref, enh, ex, k) { return Math.round(Math.max(1, Math.min(300, (p[key] || 0) + getEnhVal(p.cardType, ref, enh || "", p.stars) + teamFlagStatAdj(p) + SUB[k][0] + SUB[k][1] * ex))); };
   var skills = function (p, lu, sdB, cat) {
     var mn = isLvManual(p), pts = (sdB && sdB.ptSkills) || [], out = [];
     [[lu.skill1, lu.s1Lv, 1], [lu.skill2, lu.s2Lv, 2], [lu.skill3, lu.s3Lv, 3]].forEach(function (x) {
