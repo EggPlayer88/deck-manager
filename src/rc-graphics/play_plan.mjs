@@ -1,4 +1,4 @@
-/* 랭커 도장깨기 3D 하이라이트 — 사이트 판(2026-12-09 06:13 · site/make_site.mjs 가 무대 play_plan.mjs 에서 만듦). 손으로 고치지 말고 무대를 고친 뒤 다시 만들 것. */
+/* 랭커 도장깨기 3D 하이라이트 — 사이트 판(2026-12-09 07:02 · site/make_site.mjs 가 무대 play_plan.mjs 에서 만듦). 손으로 고치지 말고 무대를 고친 뒤 다시 만들 것. */
 /* 랭커전 3D 자동 장면 — 엔진 타석 한 줄(api.public_view 의 plays[n]) → 장면 대본(누가 · 어디서 · 언제 · 공 길 · 카메라 · 화면 글자).
    순수 계산(three.js 없음) — 브라우저 장면(scene_auto.mjs)과 Node 점검(auto_check.mjs)이 같은 함수를 쓴다.
    원칙(그래픽 약속 1 · 5절): ① 결과는 엔진 그대로(점수 · 주자 · 아웃) ② 같은 (씨앗, n) = 같은 대본(꾸밈은 rnd(씨앗, n, 쓰임)) ③ 엔진에 없는 방향(ang)은 영역(pos) 안에서 짓고,
@@ -228,7 +228,8 @@ function planBB(P, p, R) {
     if (forced) runner(P, m.who, m.from, m.to, { path: pts, t0: T.TOSS + 0.1 + 0.1 * m.from, v: m.to === 4 ? 3.8 : 3.4, k: 0.6, sStop: pathLen(pts) - (m.to === 4 ? -1.5 : 0.3), dec: 2.5, end: m.to === 4 ? 'cheer' : 'idle', jog: true });
     else runner(P, m.who, m.from, m.from, { path: pts, t0: 99, v: 3, sStop: 0, end: 'idle' }); }
   const sc = P.runners.find((r) => r.to === 4); if (sc) T.SCORE = +(sc.t0 + runTime(pathLen(sc.path), sc.v, sc.k)).toFixed(3);
-  P.react = { def: 'idle', pit: 'disappointed', T0: T.BB }; P.T.END = (T.SCORE || T.BB) + 4.5;
+  /* 주심 — 다른 타석처럼 포수 뒤(12-09: 볼넷에만 빠져 있었음 · 장면 쪽 poseUmps 는 이미 볼넷 자세가 있음) */
+  P.react = { def: 'idle', pit: 'disappointed', T0: T.BB }; P.umps.push({ at: RIG.UMP, call: null }); P.T.END = (T.SCORE || T.BB) + 4.5;
 }
 
 /* ━━━━━━━━━ 홈런 ━━━━━━━━━ */
