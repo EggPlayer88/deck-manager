@@ -231,12 +231,13 @@ export function vidOf(res, h) {
   q.skills = (p.skills || []).map(function (s) { return { side: s.side, who: s.who, skill: s.skill, kind: s.kind, why: s.why || "" }; });
   var cf = (p.cf || []).filter(function (c) { return c && c.flip; });
   if (cf.length) q.cf = cf;
-  var line = [[], []], hits = [0, 0], ab = 0, hh = 0, bh = [0, 0], pc = 0;   /* bh — 그 이름 타자의 안타를 팀마다(양 팀에 같은 카드면 그래픽은 둘 다 셈) */
+  /* 팀(공격 차례)마다 센다 — 그래픽 context 가 12-10 부터 같은 공격 차례만 센다(양 팀에 같은 이름 카드). 옛 셈(양쪽 합)도 맞게 합과 둘 다 남김 */
+  var line = [[], []], hits = [0, 0], ab = 0, hh = 0, bh = [0, 0], abs = [0, 0], pas = [0, 0], pc = 0, pco = 0, off = p.h === "T" ? 0 : 1;
   for (var i = 0; i < n; i++) {
     var x = P[i]; if (!x || !("bat" in x)) continue;
     var s = x.h === "T" ? 0 : 1;
-    if (x.bat === p.bat) { if (x.ev !== "BB" && x.ev !== "HBP" && !x.sf) ab++; if (isHit(x.ev)) { hh++; bh[s]++; } }
-    if (x.pit === p.pit) pc += x.pc || 0;
+    if (x.bat === p.bat) { pas[s]++; if (x.ev !== "BB" && x.ev !== "HBP" && !x.sf) { ab++; abs[s]++; } if (isHit(x.ev)) { hh++; bh[s]++; } }
+    if (x.pit === p.pit) { pc += x.pc || 0; if (s === off) pco += x.pc || 0; }
     if (isHit(x.ev)) hits[s]++;
     var r = (x.s1 ? x.s1[s] : 0) - (x.s0 ? x.s0[s] : 0);
     if (r > 0) line[s][x.i - 1] = (line[s][x.i - 1] || 0) + r;
@@ -246,28 +247,33 @@ export function vidOf(res, h) {
   var sd = p.h === "T" ? 0 : 1, fin = (res && res.score) || p.s1 || [0, 0], hold = fin[sd] > fin[1 - sd];
   P.slice(n + 1).forEach(function (x) { if (x && x.s1 && !(x.s1[sd] > x.s1[1 - sd])) hold = false; });
   var dense = function (L) { var o = []; for (var k = 0; k < L.length; k++) o.push(L[k] || 0); return o; };
-  return { n: n, p: q, pre: { line: [dense(line[0]), dense(line[1])], hits: hits, ab: ab, h: hh, bh: bh, pc: Math.round(pc), tail: tail ? 1 : 0, hold: hold ? 1 : 0 } };
+  return { n: n, p: q, pre: { line: [dense(line[0]), dense(line[1])], hits: hits, ab: ab, h: hh, bh: bh, abs: abs, pas: pas, pc: Math.round(pc), pco: Math.round(pco), tail: tail ? 1 : 0, hold: hold ? 1 : 0 } };
 }
 /* 기록의 명장면 → 그래픽에 넘길 작은 경기 { game, n } — 앞 타석은 합계로 만든 줄. 그래픽 context 가 세는 숫자(이닝별 점수 · 팀 안타 ·
    그 타자 오늘 타수 · 안타 · 그 투수 투구 수)가 원래와 같게. 점수 줄에 안타 · 타수를 얹어 줄 수를 원래 타석 수 아래로 두고,
    빈 줄({})로 앞을 채워 장면 순번을 원래와 같게 한다 — 그래픽 꾸밈(카메라 · 몸짓)이 rnd(씨앗, 순번)이라 원래 그림과 같다 */
 export function vidGame(v, ros, seed, score) {
   if (!v || !v.p) return null;
-  var p = v.p, pre = v.pre || {}, off = p.h === "T" ? 0 : 1, H = function (s) { return s ? "B" : "T"; }, rows = [];
+  var p = v.p, pre = v.pre || {}, off = p.h === "T" ? 0 : 1, H = function (s) { return s ? "B" : "T"; }, rows = [], per = !!pre.abs;
   [0, 1].forEach(function (s) {
-    var mine = [];
-    ((pre.line || [])[s] || []).forEach(function (r, k) { if (r > 0) mine.push({ s: s, i: k + 1, r: r }); });
-    var ev = [], hs = (pre.hits || [])[s] || 0, k;
+    var mine = [], ev = [], hs = (pre.hits || [])[s] || 0, k;
+    ((pre.line || [])[s] || []).forEach(function (r, j) { if (r > 0) mine.push({ s: s, i: j + 1, r: r }); });
     var mb = pre.bh ? pre.bh[s] || 0 : s === off ? pre.h || 0 : 0;   /* 그 이름 타자의 안타 — 그 팀 쪽에 */
     for (k = 0; k < mb; k++) ev.push("bh"); for (k = 0; k < hs - mb; k++) ev.push("h");
-    if (s === off) for (k = 0; k < Math.max(0, (pre.ab || 0) - (pre.h || 0)); k++) ev.push("ab");
+    if (per) {   /* 12-10 합계 — 팀마다 타수 · 타석(볼넷 · 몸에 맞는 공 · 희생플라이 = 타수 아닌 타석) */
+      for (k = 0; k < Math.max(0, (pre.abs[s] || 0) - mb); k++) ev.push("ab");
+      for (k = 0; k < Math.max(0, ((pre.pas || [])[s] || 0) - (pre.abs[s] || 0)); k++) ev.push("pa");
+    } else if (s === off) for (k = 0; k < Math.max(0, (pre.ab || 0) - (pre.h || 0)); k++) ev.push("ab");   /* e02a59f 옛 합계 */
     ev.forEach(function (e, j) { if (j < mine.length) mine[j].e = e; else mine.push({ s: s, i: 1, r: 0, e: e }); });
     rows = rows.concat(mine);
   });
-  if (pre.pc) { var pr = rows.filter(function (x) { return x.s === off; })[0]; if (pr) pr.pc = pre.pc; else rows.push({ s: off, i: 1, r: 0, pc: pre.pc }); }
+  /* 투구 수 — 새 셈(같은 공격 차례 = 그 타석 팀)은 pco, 옛 셈(양쪽 합)은 pc. 나머지(pc − pco)는 다른 쪽 줄에 */
+  var pcOn = function (s, val) { if (!(val > 0)) return; var pr = rows.filter(function (x) { return x.s === s && !x.pc; })[0]; if (pr) pr.pc = val; else rows.push({ s: s, i: 1, r: 0, pc: val }); };
+  if (pre.pco !== undefined) { pcOn(off, pre.pco); pcOn(1 - off, (pre.pc || 0) - pre.pco); } else pcOn(off, pre.pc || 0);
   var out = rows.map(function (x) {
     var s1 = [0, 0]; s1[x.s] = x.r;
-    var o = { i: x.i, h: H(x.s), bat: x.e === "bh" || x.e === "ab" ? p.bat : "", pit: x.pc ? p.pit : "", ev: x.e === "bh" || x.e === "h" ? "1B" : "GO", s0: [0, 0], s1: s1 };
+    var mineRow = x.e === "bh" || x.e === "ab" || x.e === "pa";
+    var o = { i: x.i, h: H(x.s), bat: mineRow ? p.bat : "", pit: x.pc ? p.pit : "", ev: x.e === "bh" || x.e === "h" ? "1B" : x.e === "pa" ? "BB" : "GO", s0: [0, 0], s1: s1 };
     if (x.pc) o.pc = x.pc;
     return o;
   });
