@@ -37,6 +37,7 @@ console.log('[2. 칸 폭 — 좁은 화면에서 옆으로 안 밀림]');
   ok('이름 칸만 minmax(56px,1fr) · 나머지는 모두 minmax(0, …) (C안처럼 고정 폭이면 1100px 아래에서 표가 넘침)', cols.every((c, i) => i === 2 ? c === 'minmax(56px,1fr)' : /^minmax\(0,\d+px\)$/.test(c)), cols);
   const sp = /var LINEUP_COLS_SPLIT = "([^"]+)"/.exec(dm)[1].split(/\s+(?=minmax)/);
   ok('스킬분해 칸도 10개 · 훈련 · 특훈 폭이 보통 칸과 같음(켜고 끌 때 안 튐)', sp.length === 10 && sp[5] === cols[5] && sp[6] === cols[6], sp);
+  ok('TOTAL 숫자는 점수 칸 폭에 맞춰 줄어듦(768px 등에서 끝자리 잘림 막기) · 옛 브라우저는 28px 그대로', (dm.match(/className="gs-fit-box"/g) || []).length === 2 && /@supports \(font-size:1cqi\)\{\.gs-fit-box\{container-type:inline-size;\}\.gs-fit\{font-size:clamp\(16px,35cqi,28px\)!important;\}\}/.test(dm));
 }
 
 console.log('[3. 스킬 칩 — 누르면 줄 편집(단추 아님) · 등급 · 풀이]');

@@ -3353,7 +3353,8 @@ function PotmBadge(p) {
     </span>
   );
 }
-function GS(p){return(<div style={{fontSize:p.size||16,fontWeight:900,fontFamily:"var(--h)",fontVariantNumeric:"tabular-nums",background:p.grad||"linear-gradient(135deg,#FFD54F,#FF8F00)",WebkitBackgroundClip:"text",WebkitTextFillColor:"transparent",backgroundClip:"text",color:"transparent"}}>{p.val}</div>);}
+/* GS — 그라데이션 점수 글자. p.fit 이면 칸 폭에 맞춰 줄어든다(.gs-fit — 12-11 좁은 PC · 태블릿에서 TOTAL 끝자리가 잘리던 것) */
+function GS(p){return(<div className={p.fit?"gs-fit":undefined} style={{fontSize:p.size||16,fontWeight:900,fontFamily:"var(--h)",fontVariantNumeric:"tabular-nums",background:p.grad||"linear-gradient(135deg,#FFD54F,#FF8F00)",WebkitBackgroundClip:"text",WebkitTextFillColor:"transparent",backgroundClip:"text",color:"transparent"}}>{p.val}</div>);}
 function SH(p){return(<div style={{display:"flex",alignItems:"center",gap:8,padding:"10px 14px",background:"linear-gradient(90deg,"+p.color+"15,transparent)",borderLeft:"3px solid "+p.color,borderBottom:"1px solid var(--bd)"}}><span style={{fontSize:16}}>{p.icon}</span><span style={{fontSize:15,fontWeight:800,color:"var(--t1)",fontFamily:"var(--h)",letterSpacing:1}}>{p.title}</span><span className={p.cntCls} style={{fontSize:12,color:"var(--td)",fontFamily:"var(--m)"}}>{"("+p.count+")"}</span>{p.right?(<span style={{marginLeft:"auto",display:"inline-flex",alignItems:"center",gap:6,flexShrink:0}}>{p.right}</span>):null}</div>);}
 
 function Bar(p){var h=p.h||6;var mx=p.max||200;return(<div style={{width:p.w||"100%",flexShrink:0,height:h,background:"var(--bar)",borderRadius:h/2,overflow:"hidden"}}><div style={{width:Math.min((p.value/mx)*100,100)+"%",height:"100%",borderRadius:h/2,background:"linear-gradient(90deg,"+p.color+"77,"+p.color+")",transition:"width 0.5s ease"}}/></div>);}
@@ -7968,7 +7969,7 @@ function LineupPage(p) {
             </div>
           </div>)}
           {!mob && (<React.Fragment>
-            <div style={{ textAlign: "center" }}><GS val={calc.total.toFixed(1)} size={28} />{wtTag(slot, idx, true, calc.total, false, calc)}</div>
+            <div className="gs-fit-box" style={{ textAlign: "center" }}><GS val={calc.total.toFixed(1)} size={28} fit={true} />{wtTag(slot, idx, true, calc.total, false, calc)}</div>
             {bsp ? (<div style={{ minWidth: 0, overflow: "hidden", containerType: "inline-size" }}><SplitStatBox sp={bsp} items={bItems} max={batSplitMax} row={idx} /></div>) : (<StatBox max={batBarMax} items={bItems} />)}
             <div title={"훈련 (파·정 / 선·인)"} style={{ minWidth: 0 }}>
               <NumBox items={[[pl.trainP || 0, "#EF5350"], [pl.trainA || 0, "#42A5F5"], [pl.trainE || 0, "#66BB6A"], [pl.trainN || 0, "#FFA726"]]} />
@@ -8141,7 +8142,7 @@ function LineupPage(p) {
             </div>
           </div>)}
           {!mob && (<React.Fragment>
-            <div style={{ textAlign: "center" }}><GS val={calc.total.toFixed(1)} size={28} grad="linear-gradient(135deg,#CE93D8,#7B1FA2)" />{wtTag(slot, idx, false, calc.total, false)}</div>
+            <div className="gs-fit-box" style={{ textAlign: "center" }}><GS val={calc.total.toFixed(1)} size={28} fit={true} grad="linear-gradient(135deg,#CE93D8,#7B1FA2)" />{wtTag(slot, idx, false, calc.total, false)}</div>
             {psp ? (<div style={{ minWidth: 0, overflow: "hidden", containerType: "inline-size" }}><SplitStatBox sp={psp} items={pItems} max={pitSplitMax} pit={true} row={idx} /></div>) : (<StatBox barH={8} max={pitBarMax} items={pItems} />)}
             <div title={ctlMissing(pl) ? "훈련 (속·변·구·제) — " + CTL_MISS_TIP : velMissing(pl, sdState) ? "훈련 (속·변·구·제) — " + VEL_MISS_TIP : "훈련 (속·변·구·제)"} style={{ minWidth: 0, cursor: (ctlMissing(pl) || velMissing(pl, sdState)) ? "help" : undefined }}>
               <NumBox items={[velMissing(pl, sdState) ? ["?", CTL_MISS_COLOR] : [pl.trainVel || 0, VEL_COLOR], [pl.trainC || 0, "#AB47BC"], [pl.trainS || 0, "#FF7043"], ctlMissing(pl) ? ["?", CTL_MISS_COLOR] : [pl.trainCtl || 0, "#26A69A"]]} />
@@ -16037,6 +16038,7 @@ export default function App(){
     @media (max-width:340px){.nav-beta{display:none;}}.lu-arrow{opacity:0;transition:opacity 0.15s;}.lu-row:hover .lu-arrow{opacity:1;}@media (hover:none){.lu-arrow{opacity:0.45;}}\
     .dm-drag{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;}.dm-drag img{-webkit-user-drag:none;pointer-events:none;}\
     @media (max-width:389px){.sk-cnt-b{display:none;}}\
+    @supports (font-size:1cqi){.gs-fit-box{container-type:inline-size;}.gs-fit{font-size:clamp(16px,35cqi,28px)!important;}}\
     .skcol{container-type:inline-size;}@container (max-width:110px){.skc-g{display:none;}.skc{padding:0 3px!important;gap:3px!important;}.skc-lv{min-width:13px!important;padding:0 1px!important;font-size:10px!important;}.skc-n{font-size:11px!important;}}\
     @keyframes bulbGlow{0%,100%{box-shadow:0 0 4px rgba(255,201,60,0.3);}50%{box-shadow:0 0 15px rgba(255,201,60,0.8);}}.bulb-btn:not(:disabled){animation:bulbGlow 2.8s ease-in-out infinite;}@media (prefers-reduced-motion:reduce){.bulb-btn:not(:disabled){animation:none;}}\
     @keyframes skGlow{0%{text-shadow:0 0 0 rgba(255,201,60,0);}35%{text-shadow:0 0 12px rgba(255,201,60,0.95),0 0 2px rgba(255,201,60,0.9);}100%{text-shadow:0 0 0 rgba(255,201,60,0);}}.sk-glow{animation:skGlow 0.9s ease-out both;}.sk-btn-tight .sk-btn-txt{display:none;}.sk-box{display:flex;align-items:center;column-gap:10px;row-gap:5px;width:100%;}.sk-chips{display:flex;flex-direction:column;gap:3px;min-width:0;}@keyframes skFade{from{opacity:0;}to{opacity:1;}}.sk-fadein{animation:skFade 0.35s ease both;}.sk-shine{position:absolute;top:0;bottom:0;left:0;width:60%;background:linear-gradient(90deg,transparent,rgba(255,255,255,0.75),transparent);transform:translateX(-120%);animation:skShine 0.8s ease-out both;}@keyframes skShine{from{transform:translateX(-120%);}to{transform:translateX(260%);}}@media (hover:hover){.sk-bar:hover{filter:brightness(1.12);}}@container (max-width:339px){.sk-box{flex-wrap:wrap;}.sk-chips{flex-direction:row;flex-wrap:wrap;flex-basis:100%;}}.sk-hide{display:none;}@media (max-width:359px){.sk-btn-txt{display:none;}.sk-cnt-n{display:none;}}@media (prefers-reduced-motion:reduce){.sk-anim{transition:none!important;}.sk-glow,.sk-fadein{animation:none!important;}.sk-shine{display:none;}}\
