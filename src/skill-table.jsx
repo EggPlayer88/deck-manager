@@ -8,6 +8,7 @@
    - 그림판 스킬 아이콘 · 등급은 skill-ui.jsx(비공개 표와 같은 조각) */
 import React from "react";
 import { ns, fx, iconOf, SkIcon, Pill, Seg, GradeTag, GRADES } from "./skill-ui.jsx";
+import { hangulIndex, normQuery } from "./hangul-search.js";
 
 var CATS = ["타자", "선발", "중계", "마무리"];
 var LVS = [5, 6, 7, 8, 9, 10];
@@ -82,7 +83,7 @@ export default function SkillTablePage(p) {
   React.useEffect(function () { if (lv === "my" && !myN) setLv(6); }, [cat, myN]);
 
   var V = React.useMemo(function () {
-    var mineC = mine[cat] || {}, qq = ns(q).toLowerCase();
+    var mineC = mine[cat] || {}, qq = normQuery(q);
     var L = all.filter(function (r) { return r.c === cat; }).map(function (r) {
       var my = mineC[r.k] || null;
       var li = lv === "my" ? (my ? Math.min(5, Math.max(0, my[0].lv - 5)) : -1) : lv - 5;
@@ -92,7 +93,7 @@ export default function SkillTablePage(p) {
     L = L.filter(function (x) {
       if (lv === "my" && !x.my) return false;
       if (gr !== "all" && !(x.r.ic && String(x.r.ic.g) === gr)) return false;
-      if (qq && x.r.k.toLowerCase().indexOf(qq) < 0) return false;
+      if (qq && hangulIndex(x.r.k, qq) < 0) return false;   /* 초성(ㅈㅁㅌㄱ)도 — hangul-search.js (2026-12-10) */
       return true;
     });
     var nm = function (a, b) { return a.r.n.localeCompare(b.r.n, "ko"); };

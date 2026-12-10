@@ -1316,7 +1316,7 @@ function DojoMain(p) {
             <span className="ds">{"문자 중계(1x · 2x · 4x) · 상황판 · 승리 확률 그래프 · 박스스코어 · 명장면. 선발은 양쪽에서 무작위 한 명."}</span><em>{"기록 · 업적에 들어가요"}</em></span></button>
         <button type="button" className="rcd-mode" disabled={!ready || !!busy || !o} onClick={function () { practiceMany(id); }}>
           <span className="ic">{"📊"}</span><span style={{ minWidth: 0 }}><b>{RC.manyN + "경기 분석"}</b>
-            <span className="ds">{"같은 상대와 " + RC.manyN + "번 — 승률 · 점수 차 분포 · 선수 합계 · 자주 켜진 내 스킬."}</span><em>{"분석이라 기록엔 안 들어가요"}</em></span></button>
+            <span className="ds">{"같은 상대와 " + RC.manyN + "번 — 승률 · 점수 차 분포 · 어워드 · 약한 고리 · 진기록 · 선수 합계."}</span><em>{"분석이라 기록엔 안 들어가요"}</em></span></button>
       </div>
     </div>);
   }

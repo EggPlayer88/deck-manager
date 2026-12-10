@@ -13,6 +13,7 @@ import React from "react";
 import { skpGet, skpCustom, skpList, skpGrant, skpRevoke } from "./skill-preview-api.js";
 import { GRADES } from "./skill-icons.js";
 import { ns, fx, iconOf, SkIcon, Pill, Seg } from "./skill-ui.jsx";
+import { hangulIndex, normQuery } from "./hangul-search.js";
 
 var CATS = ["타자", "선발", "중계", "마무리"];
 var LVS = [5, 6, 7, 8, 9, 10];
@@ -337,7 +338,7 @@ export default function SkillPreviewPage(p) {
 
   var V = React.useMemo(function () {
     if (!T) return null;
-    var mineC = mine[cat] || {}, qq = ns(q).toLowerCase();
+    var mineC = mine[cat] || {}, qq = normQuery(q);
     var all = T.rows.filter(function (r) { return r.c === cat; }).map(function (r) {
       var my = mineC[r.k] || null;
       var li = lv === "my" ? (my ? Math.min(5, Math.max(0, my[0].lv - 5)) : -1) : lv - 5;
@@ -356,7 +357,7 @@ export default function SkillPreviewPage(p) {
     var L = all.filter(function (x) {
       if (lv === "my" && !x.my) return false;
       if (filt === "chg" && !(x.on && x.cls !== "같음")) return false;
-      if (qq && x.r.k.toLowerCase().indexOf(qq) < 0) return false;
+      if (qq && hangulIndex(x.r.k, qq) < 0) return false;   /* 초성(ㅈㅁㅌㄱ)도 — hangul-search.js (2026-12-10) */
       return true;
     });
     var nm = function (a, b) { return a.r.n.localeCompare(b.r.n, "ko"); };

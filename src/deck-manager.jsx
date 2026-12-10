@@ -34,6 +34,9 @@ import { SKILL_SPLIT } from "./skill-split-data.js";
 import VerifyModal, { VerifyMenuButton } from "./account-verify.jsx";
 import { loadAlerts as verifyLoadAlerts, closeRefresh as verifyCloseRefresh } from "./verify-api.js";
 import { mergeIntoDeck as verifyMerge, asNewDeck as verifyNewDeck, deckApplied as verifyDeckApplied } from "./verify-apply.js";
+/* 스킬 초성 검색(2026-12-10 고객센터 2a7a064e) · 스킬 등급 표(📋 스킬점수표 아이콘 테두리와 같은 표 — 라인업 · 내 선수 스킬 칸 색, 459150d3) */
+import { hangulIndex, normQuery, splitJamo } from "./hangul-search.js";
+import { ICONS as SK_ICONS, GRADES as SK_GRADES } from "./skill-icons.js";
 /* in100 홍보 — 새 판(시즌)을 올리면 IN100_LATEST 를 그 판 id 로 바꾼다 → 왕관 단추 · 메뉴의 NEW 가 다시 붙는다 */
 var IN100_LATEST = "s244", IN100_SEASON = 244;
 /* 고를 수 있는 판 (public/in100/<id>.json) — 맨 앞이 최신. in100 화면 '판 고르기'에 나온다 (2026-11-10 시즌 240 · 11-18 시즌 241 · 11-24 시즌 242 · 11-30 시즌 243 · 12-08 시즌 244) */
@@ -2890,6 +2893,106 @@ function shareTrainPct(pl) {
   var arr = PREBUILT_DIST["train_" + (pl.role === "타자" ? "bat" : pitDistRole(pl)) + "_" + (pl.cardType || "")];
   return arr ? getPercentile(arr, Math.round(shareTrainScore(pl) * 100) / 100) : null;
 }
+/* ── 라인업 점수 수준(상위 %) — 2026-12-10 고객센터 2ebe7a1b · 사용자 '딱 보고 이 정도 수준인가 알 수 있게' ──
+   A+ (A 시안 바탕에 C안의 깔끔함 — 글자만 · 스킬점수 숫자는 중립색 · 색은 상위 % 글자에만)
+   스킬 · 훈재분 · 특훈을 '같은 카드 종류 · 보직에서 나올 수 있는 값 중 상위 몇 %'로 본다 — 데이터센터 라인업 분석 · 전력공유와 같은 분포 · 같은 견줌
+   (스킬은 버프 포함 · 1옵션 고정 카드는 2 · 3옵션, 특훈은 기본값보다 낮으면 100 %).
+   구간: 상위 1 · 5 · 20 · 50 % — 라인업 분석 막대(5 · 20 · 50)에 1 % 를 더함. 1 % 는 옅은 금색 바탕으로 5 % 와 가른다.
+   색은 CSS 변수 --lv1 · --lv5 · --lv20 · --lv50 · --lv-low (다크 · 라이트 따로, C안 색) */
+var LV_TIERS = [[1, "var(--lv1)"], [5, "var(--lv5)"], [20, "var(--lv20)"], [50, "var(--lv50)"]];
+function lvTier(pct) {
+  if (pct === null || pct === undefined || isNaN(pct)) return null;
+  for (var i = 0; i < LV_TIERS.length; i++) if (pct <= LV_TIERS[i][0]) return { cut: LV_TIERS[i][0], color: LV_TIERS[i][1] };
+  return { cut: 100, color: "var(--lv-low)" };
+}
+/* 1 % 이상은 올림 — 1.04 % 를 '1%'로 적으면 색(5 % 구간)과 어긋난다. 맨 아래도 '상위 100%' 대신 99% */
+function lvPctNum(pct) { return (pct < 1 ? pct.toFixed(1) : String(Math.min(99, Math.ceil(pct - 1e-9)))) + "%"; }
+/* 특훈 상위 % — 라인업 분석과 같음. 특훈이 없는 카드는 null */
+function lvSpecPct(pl) {
+  var n = specTrialsOf(pl); if (!n) return null;
+  var isBat = pl.role === "타자";
+  var arr = PREBUILT_DIST[specDistKey(pl, isBat)]; if (!arr) return null;
+  var w = getW();
+  var sc = isBat ? (pl.specPower || 0) * w.p + (pl.specAccuracy || 0) * w.a + (pl.specEye || 0) * w.e + (pl.specPatience || 0) * (w.n || 0)
+    : pitStatScore(pitCatOf(pl), pl.specChange, pl.specStuff, pl.specControl, pl.specVel);
+  sc = Math.round(sc * 100) / 100;
+  var base = isBat ? n * w.p : n * getPW(pitCatOf(pl)).s;   /* 특훈 횟수만큼 파워 · 구위만 = 기본값 */
+  return sc < base - 0.01 ? 100 : getPercentile(arr, sc);
+}
+/* 마우스를 올리면 나오는 풀이 — 무엇을 무엇과 견줬는지 */
+function lvTip(kind, pl, cat, pct) {
+  if (pct === null || pct === undefined) return undefined;
+  var ct = pl.cardType || "";
+  var head = kind === "sk" ? "스킬 — " + ct + " · " + cat + (cat === "타자" ? " · " + (pl.hand || "") + "타" : "") + " 카드에 나올 수 있는 스킬 조합 중"
+    : kind === "tr" ? "훈재분 " + (Math.round(shareTrainScore(pl) * 10) / 10) + "점 — " + ct + " 카드에 나올 수 있는 훈련 재분배 중"
+    : "특훈 — " + ct + " 카드에 나올 수 있는 특훈 중";
+  var fixed = kind === "sk" && SHARE_FIXED_FIRST[cardLvType(pl)] ? " (1옵션 고정 카드라 2 · 3옵션으로 견줌)" : "";
+  var floor = pct <= 0.1 ? " · 0.1%는 가장 작은 표시값이라 실제로는 더 좋을 수 있어요" : "";
+  return head + " 상위 " + lvPctNum(pct) + fixed + floor + " · 전체 유저 순위가 아니에요(데이터센터 라인업 분석과 같은 기준)";
+}
+/* 스킬 등급(국가대표 · 메이저 · 마이너 · 루키 · 아마추어) — 📋 스킬점수표 아이콘 테두리와 같은 표(skill-icons.js) · 같은 색.
+   이름 끝 괄호(좌타 · 234249 · 타순X 등)는 빼고 찾는다(iconOf 와 같음). 표에 없는 스킬은 null — 칩 띠는 중립색 */
+var SK_GRADE_SHORT = ["국", "메", "마", "루", "아"];
+function skGradeOf(cat, name) {
+  var a = SK_ICONS[(cat === "타자" ? "타" : "투") + "|" + String(name || "").replace(/\(.*?\)$/, "").replace(/\s+/g, "")];
+  return a && SK_GRADES[a[1]] ? { i: a[1], name: SK_GRADES[a[1]][0], short: SK_GRADE_SHORT[a[1]], color: "var(--gr" + a[1] + ")" } : null;
+}
+/* 스킬 레벨 상자 색 — 예전 그대로(10 분홍 · 9 보라 · 8 금 · 7 빨강 · 6 하늘 · 5 초록) */
+var SK_LV_COLOR = {10:"#FF4081",9:"#E040FB",8:"#FFD700",7:"#FF6B6B",6:"#4FC3F7",5:"#81C784"};
+/* '상위 x%' 글자 — 바탕 없는 글자. 1 % 만 옅은 금 바탕(글자 자리는 그대로) */
+function LvTag(p) {
+  var t = lvTier(p.pct); if (!t) return null;
+  var top = t.cut <= 1;
+  return (<span title={p.tip} style={{ display: "inline-block", fontSize: p.size || 12, lineHeight: "18px", fontWeight: top ? 700 : t.cut <= 50 ? 600 : 500, color: t.color, whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums",
+    background: top ? "var(--lv1-bg)" : "transparent", borderRadius: 4, padding: top ? "0 4px" : 0, margin: top ? "0 -4px" : 0, cursor: p.tip ? "help" : undefined }}>{"상위 " + lvPctNum(p.pct)}</span>);
+}
+/* PC — 숫자 아래 '상위 x%' (칸 가운데) */
+function LvCap(p) {
+  if (!lvTier(p.pct)) return null;
+  return (<div style={{ textAlign: "center", marginTop: 3 }}><LvTag pct={p.pct} tip={p.tip} /></div>);
+}
+/* 폰 — 훈 · 특 · 스 한 칸: 위 값 · 아래 상위 % (C안 배치) */
+function LvCell(p) {
+  var has = p.pct !== null && p.pct !== undefined;
+  return (<div title={p.tip} style={{ minWidth: 0 }}>
+    <div style={{ display: "flex", alignItems: "baseline", gap: 4, whiteSpace: "nowrap", overflow: "hidden" }}>
+      <span style={{ fontSize: 11, color: "var(--td)", flexShrink: 0 }}>{p.label}</span>
+      <span style={{ fontSize: p.big ? 14 : 11.5, fontWeight: p.big ? 700 : 600, fontFamily: "var(--m)", color: "var(--t1)", overflow: "hidden" }}>{p.value}</span>
+    </div>
+    {has ? (<LvTag pct={p.pct} size={11.5} />) : (<span style={{ display: "inline-block", fontSize: 11.5, lineHeight: "18px", color: p.noneColor || "var(--td)" }}>{p.none || ""}</span>)}
+  </div>);
+}
+/* 폰 훈 · 특 칸의 숫자 넷 — 능력치 색(0 은 흐리게, PC 칸과 같음) */
+function LvNums(p) {
+  return (<React.Fragment>{p.items.map(function (it, i) { var zero = String(it[0]) === "0";
+    return (<React.Fragment key={i}>{i > 0 && (<span style={{ color: "var(--td)", padding: "0 1px" }}>{"·"}</span>)}<span style={{ color: zero ? "var(--td)" : it[1] }}>{it[0]}</span></React.Fragment>); })}</React.Fragment>);
+}
+/* 표 위 한 줄 — 기준 · 수준 색 · 등급 띠, 'ⓘ 기준'을 누르면 풀이가 아래로 열림 */
+function LvLegend(p) {
+  var _o = useState(false); var open = _o[0]; var setOpen = _o[1];
+  var tierKey = [[1, "1%"], [5, "5%"], [20, "20%"], [50, "50%"]];
+  var names = ["국가대표", "메이저", "마이너", "루키", "아마추어"];
+  return (<div style={{ borderBottom: "1px solid var(--bd)", padding: p.mob ? "8px 10px" : "8px 14px", fontSize: 12, color: "var(--td)" }}>
+    <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: p.mob ? "5px 10px" : "4px 14px" }}>
+      <span style={{ color: "var(--t2)", fontWeight: 600 }}>{"동일 조건 기준"}<span style={{ fontWeight: 400, color: "var(--td)" }}>{" · 상위 %가 작을수록 좋음"}</span></span>
+      <span style={{ display: "inline-flex", alignItems: "center", gap: 9, whiteSpace: "nowrap" }}>
+        {tierKey.map(function (k) { var t = lvTier(k[0]), top = k[0] === 1;
+          return (<span key={k[0]} style={{ color: t.color, fontWeight: top ? 700 : 600, background: top ? "var(--lv1-bg)" : "transparent", borderRadius: 4, padding: top ? "0 4px" : 0 }}>{k[1]}</span>); })}
+      </span>
+      <span style={{ display: "inline-flex", alignItems: "center", gap: 9, whiteSpace: "nowrap" }}>
+        {names.map(function (n, i) { return (<span key={n} title={n + " 스킬"} style={{ display: "inline-flex", alignItems: "center", gap: 3 }}><i style={{ display: "inline-block", width: 3, height: 12, borderRadius: 1, background: "var(--gr" + i + ")" }} />{SK_GRADE_SHORT[i]}</span>); })}
+      </span>
+      <button type="button" onClick={function () { setOpen(!open); }} aria-expanded={open}
+        style={{ marginLeft: "auto", padding: "3px 9px", fontSize: 12, lineHeight: "18px", borderRadius: 5, border: "1px solid var(--chip-bd)", background: open ? "var(--chip-bg)" : "transparent", color: "var(--t2)", cursor: "pointer", whiteSpace: "nowrap" }}>{open ? "닫기 ✕" : "ⓘ 기준"}</button>
+    </div>
+    {open && (<div style={{ marginTop: 8, padding: "10px 12px", borderRadius: 8, background: "var(--chip-bg)", border: "1px solid var(--chip-bd)", color: "var(--t2)", fontSize: 12.5, lineHeight: 1.75 }}>
+      <div>{"수준 = 같은 카드 종류 · 보직(타자는 손 · 포수도 따로)에서 나올 수 있는 훈련 · 특훈 · 스킬 결과 가운데 위치예요. 상위 %가 작을수록 잘 나온 거예요."}</div>
+      <div>{"전체 유저 순위나 선수 종합 순위가 아니에요. 데이터센터 '라인업 분석'과 같은 기준이에요."}</div>
+      <div>{"스킬은 팀 버프를 포함하고, 1옵션이 고정된 카드(임팩트 · 올스타)는 2 · 3옵션으로 견줘요. 특훈은 기본값보다 낮으면 맨 아래로 쳐요. 0.1%는 가장 작은 표시값이라 실제로는 더 좋을 수 있어요."}</div>
+      <div>{"스킬 칩 — 숫자 상자 색은 레벨, 왼쪽 띠와 오른쪽 글자는 등급(국 국가대표 · 메 메이저 · 마 마이너 · 루 루키 · 아 아마추어)이에요."}</div>
+    </div>)}
+  </div>);
+}
 
 function drawShareCanvas(d) {
   var cv = document.createElement("canvas");
@@ -3258,8 +3361,9 @@ function Bar(p){var h=p.h||6;var mx=p.max||200;return(<div style={{width:p.w||"1
 /* ── 라인업 줄의 가운데 칸들 ────────────────────────────────
    타자 줄과 투수 줄이 같은 세로선에 오도록 칸 너비를 여기서 한 번만 정한다.
    능력치는 네 개를 한 줄에 늘어놓으면 타자 인내가 밀려 잘려서 파·정 / 선·인 두 줄로 놓는다. */
-var LINEUP_COLS = "minmax(0,30px) minmax(0,68px) minmax(56px,1fr) minmax(0,84px) minmax(0,88px) minmax(0,62px) minmax(0,54px) minmax(0,196px) minmax(0,62px) minmax(0,92px)";
-var LINEUP_GAP = 14;
+/* 12-10 A+ — 훈련 · 특훈 68 · 스킬점수 76 까지 넓히고 칸 사이 14 → 12. 모든 칸이 minmax(0, …) 라 좁은 화면에서는 줄어든다(옆으로 안 밀림) */
+var LINEUP_COLS = "minmax(0,30px) minmax(0,68px) minmax(56px,1fr) minmax(0,84px) minmax(0,88px) minmax(0,68px) minmax(0,68px) minmax(0,196px) minmax(0,76px) minmax(0,92px)";
+var LINEUP_GAP = 12;
 /* 폰 줄 — 순번 · 카드 · 가운데 · 점수. 점수 칸이 46px 이면 "406.0" 같은 점수(Oswald 20px 47 ~ 48px, 글꼴을 못 받으면 51.6px)의
    끝자리가 잘렸다(그라데이션 글자는 칸 밖이 안 보임) → 52px. 늘어난 6px 은 칸 사이 간격(6 → 4px, 세 곳)에서 가져와
    가운데 칸 폭은 그대로 — 줄바꿈이 늘지 않게 (2026-11-25) */
@@ -3288,20 +3392,13 @@ function NumBox(p){
       return (<span key={i} style={{color:zero?"var(--td)":it[1],opacity:zero?0.55:1,textAlign:"right"}}>{it[0]}</span>);})}
   </div>);
 }
-/* 좁은 화면용 스킬 칩 — 레벨과 이름 네 글자. 마우스를 올리면(길게 누르면) 전체 이름 */
+/* 폰 스킬 칩 — 중립 바탕 + 등급 띠(왼쪽 3px) + 레벨 상자(예전 색) + 이름(괄호 뺌 · 넘치면 …). 마우스를 올리면(길게 누르면) 전체 이름 · 등급 */
 function MiniSk(p) {
-  var c = {10:"#FF4081",9:"#E040FB",8:"#FFD700",7:"#FF6B6B",6:"#4FC3F7",5:"#81C784"}[p.lv] || "#aaa";
-  var short = String(p.name || "").replace(/\(.*?\)/g, "").trim().slice(0, 4);
-  return (<span title={p.name} style={{ display: "inline-flex", alignItems: "center", gap: 2, background: "var(--inner)", border: "1px solid " + c + "33", borderRadius: 3, padding: "0 3px", fontSize: 10, lineHeight: 1.6, whiteSpace: "nowrap" }}>
-    <span style={{ color: c, fontWeight: 800, fontFamily: "var(--m)" }}>{p.lv}</span>
-    <span style={{ color: "var(--t2)" }}>{short}</span>
-  </span>);
-}
-/* 좁은 화면용 한 줄 — 이름표와 값 (훈련·특훈·스킬점수·잠재) */
-function MiniLine(p) {
-  return (<span style={{ display: "inline-flex", alignItems: "center", gap: 3, whiteSpace: "nowrap" }}>
-    <span style={{ fontSize: 9, color: "var(--td)" }}>{p.label}</span>
-    <span style={{ fontSize: 11, fontFamily: "var(--m)", color: p.color || "var(--t2)", fontWeight: p.bold ? 800 : 500 }}>{p.value}</span>
+  var c = SK_LV_COLOR[p.lv] || "#aaa";
+  var g = p.cat ? skGradeOf(p.cat, p.name) : null;
+  return (<span title={p.name + (g ? " · " + g.name + " 스킬" : "")} style={{ display: "flex", alignItems: "center", gap: 4, minWidth: 0, height: 24, padding: "0 5px 0 4px", boxSizing: "border-box", background: "var(--chip-bg)", border: "1px solid var(--chip-bd)", borderLeft: "3px solid " + (g ? g.color : "var(--chip-bd)"), borderRadius: 4, fontSize: 12 }}>
+    <span style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", minWidth: 16, height: 16, padding: "0 2px", borderRadius: 2, background: c, color: "#121826", fontSize: 10.5, fontWeight: 800, fontFamily: "var(--m)", flexShrink: 0 }}>{p.lv}</span>
+    <span style={{ flex: 1, minWidth: 0, color: "var(--chip-tx)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{String(p.name || "").replace(/\(.*?\)/g, "").trim()}</span>
   </span>);
 }
 
@@ -3312,7 +3409,7 @@ function MiniLine(p) {
    타자 = 상대 구위↓ → 파워(× 1.18 × 1.1) · 상대 변화↓ → 정확(× 0.97 × 1.1 ÷ 0.85) / 투수 = 상대 파워↓ → 구위(× 1.1 ÷ 구위 가중치) · 상대 정확↓ → 변화(× 0.85 × 1.1 ÷ 변화 가중치).
    그래서 합친 몫에 가중치를 곱해 더하고 따로 둔 것을 보태면 화면의 스킬 점수와 같다. 구속은 점수에 안 들어가 2판의 구속 몫을 그대로 보여 준다.
    그 밖(타자의 상대 제구↓ · 투수의 상대 선구 · 인내↓ · 팀 버프 · 능력치 아닌 효과 · 분해 안 한 스킬)은 오른쪽 작은 표로. 점수 · TOTAL 은 그대로 */
-var LINEUP_COLS_SPLIT = "minmax(0,30px) minmax(0,68px) minmax(56px,1fr) minmax(0,84px) minmax(0,346px) minmax(0,62px) minmax(0,54px) minmax(0,0px) minmax(0,0px) minmax(0,92px)";
+var LINEUP_COLS_SPLIT = "minmax(0,30px) minmax(0,68px) minmax(56px,1fr) minmax(0,84px) minmax(0,346px) minmax(0,68px) minmax(0,68px) minmax(0,0px) minmax(0,0px) minmax(0,92px)";
 var SPLIT_GOLD = "#FFC93C";
 var SPLIT_EASE = "cubic-bezier(.4,0,.2,1)";
 var SPLIT_MERGE = {
@@ -3463,14 +3560,22 @@ function PotVal(p){
   </span>);
 }
 
-function SkBadge(p){var c={10:"#FF4081",9:"#E040FB",8:"#FFD700",7:"#FF6B6B",6:"#4FC3F7",5:"#81C784"}[p.lv]||"#aaa";return(
-  <div style={{display:"inline-flex",alignItems:"center",gap:3,background:"var(--inner)",borderRadius:3,padding:"2px 5px",border:"1px solid "+c+"33",fontSize:12,lineHeight:1.3}}>
-    <span style={{background:c,color:"#000",borderRadius:2,padding:"0 3px",fontWeight:800,fontSize:p.wide?10:11,fontFamily:"var(--m)",flexShrink:0}}>{(p.wide?"":"Lv.")+p.lv}</span>
-    <span title={p.name} style={{color:"var(--t2)",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap",maxWidth:p.wide?118:80}}>{p.name}</span>
-    {p.warn && (<span title={"이 자리에는 「"+p.warn+"」 가 맞습니다"} style={{color:"#FFA726",fontSize:11,flexShrink:0}}>{"⚠"}</span>)}
-    {p.note && (<span title={p.note} style={{color:"#EF5350",fontSize:11,flexShrink:0}}>{"⚠"}</span>)}
-  </div>
-);}
+/* 스킬 칩 — 라인업(PC) · 내 선수. C안 모양: 중립 바탕 · 테두리 + 등급 띠(왼쪽 3px) + 레벨 상자(예전 색) + 밝은 이름 + 등급 약자(국 · 메 · 마 · 루 · 아).
+   p.cat(타자 · 선발 · 중계 · 마무리)을 주면 등급을 찾는다 — 📋 스킬점수표와 같은 표 · 같은 색 (2026-12-10 고객센터 459150d3).
+   누르면 예전처럼 줄 편집이 열리고(단추 아님), 마우스를 올리면 전체 이름 · 등급 · 경고 풀이.
+   스킬 칸이 좁으면(110px 이하 — 태블릿 세로 등) 등급 약자를 숨기고 여백 · 글자를 줄여 이름 자리를 남긴다(.skcol 컨테이너 쿼리 — 지금 사이트처럼 두 글자는 보임, 띠는 그대로) */
+function SkBadge(p){
+  var c = SK_LV_COLOR[p.lv] || "#aaa";
+  var g = p.cat ? skGradeOf(p.cat, p.name) : null;
+  var tip = p.name + (g ? " · " + g.name + " 스킬" : "") + (p.warn ? " — 이 자리에는 「" + p.warn + "」 가 맞습니다" : "") + (p.note ? " — " + p.note : "");
+  return (<div title={tip} className="skc" style={{ display: "flex", alignItems: "center", gap: 5, width: "100%", minWidth: 0, height: 24, padding: "0 6px 0 5px", boxSizing: "border-box", background: "var(--chip-bg)", border: "1px solid var(--chip-bd)", borderLeft: "3px solid " + (g ? g.color : "var(--chip-bd)"), borderRadius: 4, fontSize: 12, lineHeight: "18px" }}>
+    <span className="skc-lv" style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", minWidth: 17, height: 17, padding: "0 2px", borderRadius: 2, background: c, color: "#121826", fontSize: 11, fontWeight: 800, fontFamily: "var(--m)", flexShrink: 0 }}>{p.lv}</span>
+    <span className="skc-n" style={{ flex: 1, minWidth: 0, color: "var(--chip-tx)", fontWeight: 500, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.name}</span>
+    {p.warn && (<span style={{ color: "#FFA726", fontSize: 11, flexShrink: 0 }}>{"⚠"}</span>)}
+    {p.note && (<span style={{ color: "#EF5350", fontSize: 11, flexShrink: 0 }}>{"⚠"}</span>)}
+    {g && (<span className="skc-g" style={{ color: "var(--chip-sub)", fontSize: 11, fontWeight: 600, flexShrink: 0 }}>{g.short}</span>)}
+  </div>);
+}
 
 /* Player Selector Popup */
 function PlayerSelector(p) {
@@ -5638,9 +5743,18 @@ function SkillPicker(p) {
   var minorOpts = hasGroups ? allOpts.filter(function(s){ return !majorSet[s]; }) : allOpts;
   var majorOpts = hasGroups ? p.majorOptions.filter(function(s){ return allOpts.indexOf(s) >= 0; }) : [];
 
-  var matchQ = function(s) { return !q || s.toLowerCase().indexOf(q.toLowerCase()) >= 0; };
-  var filteredMajor = majorOpts.filter(matchQ);
-  var filteredMinor = minorOpts.filter(matchQ);
+  /* 검색 — 글자 그대로 · 초성(ㅈㅁㅌㄱ → 정밀타격) · 섞어 치기(정ㅁㅌ) 모두 (hangul-search.js, 2026-12-10 고객센터 2a7a064e).
+     이름 앞부분이 맞는 스킬을 먼저 · 가운데가 맞는 스킬은 그다음 — 묶음(메이저 / 일반) 안에서 원래 차례는 지킨다 */
+  var nq = normQuery(q);
+  var findQ = function(arr) {
+    if (!nq) return arr;
+    var hit = [];
+    arr.forEach(function(s, i) { var at = hangulIndex(s, nq); if (at >= 0) hit.push({ s: s, r: at === 0 ? 0 : 1, i: i }); });
+    hit.sort(function(a, b) { return (a.r - b.r) || (a.i - b.i); });
+    return hit.map(function(x) { return x.s; });
+  };
+  var filteredMajor = findQ(majorOpts);
+  var filteredMinor = findQ(minorOpts);
   var totalShown = filteredMajor.length + filteredMinor.length;
 
   /* 드롭다운 위치 계산 - 버튼 위치 기준 viewport 좌표
@@ -5739,7 +5853,7 @@ function SkillPicker(p) {
             <input autoFocus type="text" value={q}
               onChange={function(e){ setQ(e.target.value); }}
               onClick={function(e){ e.stopPropagation(); }}
-              placeholder="스킬 검색..."
+              placeholder="스킬 검색 · 초성 가능"
               style={{ padding: "7px 10px", fontSize: touchInputFs(12), background: "#1e293b", border: "none", borderBottom: "1px solid #334155", color: "#e2e8f0", outline: "none", borderTopLeftRadius: 6, borderTopRightRadius: 6 }} />
             <div style={{ overflowY: "auto", flex: 1 }}>
               <div onClick={function(){ pick(""); }}
@@ -7637,33 +7751,7 @@ function LineupPage(p) {
   var calcBatSD = function(pl, slot, sd) { return lineupBat(pl, slot, sd || sdCalc, luOpts); };
   var calcPitSD = function(pl, slot, sd) { return lineupPit(pl, slot, sd || sdCalc, luOpts); };
 
-  /* ── 그라데이션 색상 헬퍼 ── */
-  var pctColor = function(val, allVals, baseColor) {
-    if (!allVals || allVals.length === 0) return "var(--td)";
-    var sorted = allVals.slice().sort(function(a,b){return a-b;});
-    var rank = sorted.filter(function(v){return v<=val;}).length;
-    var pct = rank / sorted.length; /* 0~1, 높을수록 좋음 */
-    /* pct에 따라 투명도/밝기 조절: 0.2~1.0 */
-    var alpha = 0.2 + pct * 0.8;
-    if (baseColor === "gold") return "rgba(255,"+(Math.round(180+75*pct))+",0,"+alpha+")";
-    if (baseColor === "blue") return "rgba(100,180,255,"+alpha+")";
-    return "rgba(255,213,79,"+alpha+")";
-  };
-
-  /* 전체 타자 스킬/훈련 점수 배열 계산 — 레벨은 점수 계산과 같은 실제 적용 레벨로 본다 */
-  var skillSumOf = function(pl, slot, cat){
-    var mn = isLvManual(pl); var pts = (sdState["pts_" + slot] || []);
-    var t = 0;
-    for(var k = 1; k <= 3; k++){
-      var nm = pl["skill" + k];
-      if(nm) t += getSkillScore(nm, effSkillLv(nm, pl["s"+k+"Lv"], mn, cardLvType(pl), k, cat, pts), cat);
-    }
-    return t;
-  };
-  var allBatSkillScores = lBats.map(function(x){
-    if(!x.pl) return null;
-    return skillSumOf(x.pl, x.slot, "타자");
-  }).filter(function(v){return v!==null;});
+  /* (12-10) 스킬점수 숫자를 '라인업 안 상대 진하기'로 칠하던 pctColor · skillSumOf · allBat/PitSkillScores 는 지움 — 이제 수준(상위 %)으로 본다 */
   var allBatTrainScores = lBats.map(function(x){
     if(!x.pl) return null;
     var w2=getW(); return (x.pl.trainP||0)*w2.p+(x.pl.trainA||0)*w2.a+(x.pl.trainE||0)*w2.e+(x.pl.trainN||0)*(w2.n||0);
@@ -7679,10 +7767,6 @@ function LineupPage(p) {
 
   /* 전체 투수 스킬/훈련 점수 배열 계산 */
   var allPitSlots = lSP.concat(lRP).concat([lCP]);
-  var allPitSkillScores = allPitSlots.map(function(x){
-    if(!x.pl) return null;
-    return skillSumOf(x.pl, x.slot, skillCatOf(x.pl));
-  }).filter(function(v){return v!==null;});
   var allPitTrainScores = allPitSlots.map(function(x){
     if(!x.pl) return null;
     return pitStatScore(pitCatOf(x.pl), x.pl.trainC, x.pl.trainS, x.pl.trainCtl, x.pl.trainVel);
@@ -7832,6 +7916,8 @@ function LineupPage(p) {
       </div>
     );
     var calc = calcBatSD(pl, slot);
+    /* 수준(상위 %) — 라인업 분석 · 전력공유와 같은 분포 · 견줌 (2026-12-10) */
+    var lvCat = "타자", lvSk = shareSkillPct(pl, lvCat, slot, sdState["pts_" + slot]), lvTr = shareTrainPct(pl), lvSp = lvSpecPct(pl);
     /* 타순을 타는 스킬·발사각은 이 자리 기준으로 바뀐 모습을 보여 준다 (점수도 그 값으로 센다) */
     var oAdj = orderAdjust(pl, idx);
     var epl = oAdj ? oAdj.pl : pl;
@@ -7862,42 +7948,51 @@ function LineupPage(p) {
             {mob && (<div style={{ marginTop: 3, display: "flex", flexDirection: "column", gap: 2 }}>
               {bsp ? (<SplitMini sp={bsp} items={bItems} max={batSplitMax} row={idx} />) : (<StatBox mini={true} cols={4} items={bItems} />)}
               {bsp && splitChips(bsp).length > 0 && (<div style={{ display: "flex", gap: 3, flexWrap: "wrap" }}>{splitChips(bsp, true).map(function (c, i) { return (<SplitChip key={i} c={c} mini={true} />); })}</div>)}
-              <div className="sk-anim" style={{ display: "flex", gap: 3, flexWrap: "wrap", maxHeight: skSplit ? 0 : 60, opacity: skSplit ? 0 : 1, overflow: "hidden", transition: "max-height " + (0.35 * SPLIT_SLOW) + "s ease, opacity " + (0.22 * SPLIT_SLOW) + "s ease" }}>
-                {[1,2,3].map(function(k){ var nm = epl["skill" + k]; if(!nm) return null;
-                  return (<MiniSk key={k} name={nm} lv={effSkillLv(nm, pl["s"+k+"Lv"], isLvManual(pl), cardLvType(pl), k, "타자", (sdState["pts_" + slot] || []))} />); })}
-              </div>
-              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                <MiniLine label="훈" value={[pl.trainP||0, pl.trainA||0, pl.trainE||0, pl.trainN||0].join("·")} />
-                <MiniLine label="특" value={[pl.specPower||0, pl.specAccuracy||0, pl.specEye||0, pl.specPatience||0].join("·")} />
-                {!skSplit && (<MiniLine label="스" value={calc.skillScore || 0} bold={true} />)}
-                <span style={{ display: "inline-flex", gap: 4, fontSize: 11, fontFamily: "var(--m)" }}>
-                  <PotVal label="풀" grade={pl.pot1} /><PotVal label="클" grade={pl.pot2} />
-                  {pl.pot3 && pl.potType3 && !NO_AWAKEN_CARDS[pl.cardType] && (<PotVal label={awkShort(pl.potType3)} grade={pl.pot3} />)}
-                </span>
-              </div>
+              <span style={{ display: "inline-flex", gap: 6, fontSize: 11, fontFamily: "var(--m)" }}>
+                <PotVal label="풀" grade={pl.pot1} /><PotVal label="클" grade={pl.pot2} />
+                {pl.pot3 && pl.potType3 && !NO_AWAKEN_CARDS[pl.cardType] && (<PotVal label={awkShort(pl.potType3)} grade={pl.pot3} />)}
+              </span>
             </div>)}
           </div>
           {mob ? (<div style={{ textAlign: "center" }}><GS val={calc.total.toFixed(1)} size={20} />{wtTag(slot, idx, true, calc.total, true, calc)}</div>) : null}
+          {/* 폰 — 선수 정보 아래 줄 전체: 스킬 3칸 한 줄 + 훈 · 특 · 스 3칸(위 값 · 아래 상위 %) — 12-10 A+ (C안 배치) */}
+          {mob && (<div style={{ gridColumn: "1 / -1", display: "flex", flexDirection: "column", gap: 6, marginTop: 2, minWidth: 0 }}>
+            {!skSplit && (<div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 5 }}>
+              {[1,2,3].map(function(k){ var nm = epl["skill" + k]; if(!nm) return null;
+                return (<MiniSk key={k} name={nm} cat="타자" lv={effSkillLv(nm, pl["s"+k+"Lv"], isLvManual(pl), cardLvType(pl), k, "타자", (sdState["pts_" + slot] || []))} />); })}
+            </div>)}
+            <div style={{ display: "grid", gridTemplateColumns: "1.15fr 1fr 0.85fr", gap: 8, paddingTop: 6, borderTop: "1px solid var(--bd)" }}>
+              <LvCell label="훈" value={<LvNums items={[[pl.trainP || 0, "#EF5350"], [pl.trainA || 0, "#42A5F5"], [pl.trainE || 0, "#66BB6A"], [pl.trainN || 0, "#FFA726"]]} />} pct={lvTr} tip={lvTip("tr", pl, "타자", lvTr)} />
+              <LvCell label="특" value={<LvNums items={[[pl.specPower || 0, "#EF5350"], [pl.specAccuracy || 0, "#42A5F5"], [pl.specEye || 0, "#66BB6A"], [pl.specPatience || 0, "#FFA726"]]} />} pct={lvSp} tip={lvTip("sp", pl, "타자", lvSp)} />
+              {!skSplit ? (<LvCell big={true} label="스" value={calc.skillScore || 0} pct={calc.skillScore ? lvSk : null} tip={lvTip("sk", pl, lvCat, lvSk)} />) : (<span />)}
+            </div>
+          </div>)}
           {!mob && (<React.Fragment>
             <div style={{ textAlign: "center" }}><GS val={calc.total.toFixed(1)} size={28} />{wtTag(slot, idx, true, calc.total, false, calc)}</div>
             {bsp ? (<div style={{ minWidth: 0, overflow: "hidden", containerType: "inline-size" }}><SplitStatBox sp={bsp} items={bItems} max={batSplitMax} row={idx} /></div>) : (<StatBox max={batBarMax} items={bItems} />)}
             <div title={"훈련 (파·정 / 선·인)"} style={{ minWidth: 0 }}>
               <NumBox items={[[pl.trainP || 0, "#EF5350"], [pl.trainA || 0, "#42A5F5"], [pl.trainE || 0, "#66BB6A"], [pl.trainN || 0, "#FFA726"]]} />
+              <LvCap pct={lvTr} tip={lvTip("tr", pl, "타자", lvTr)} />
             </div>
             <div title={"특훈 (파·정 / 선·인)"} style={{ minWidth: 0 }}>
               <NumBox items={[[pl.specPower || 0, "#EF5350"], [pl.specAccuracy || 0, "#42A5F5"], [pl.specEye || 0, "#66BB6A"], [pl.specPatience || 0, "#FFA726"]]} />
+              <LvCap pct={lvSp} tip={lvTip("sp", pl, "타자", lvSp)} />
             </div>
-            <div style={Object.assign({ display: "flex", flexDirection: "column", gap: 1, overflow: "hidden" }, skHide)}>
+            <div className="skcol" style={Object.assign({ display: "flex", flexDirection: "column", gap: 4, overflow: "hidden" }, skHide)}>
               {[1,2,3].map(function(k){
                 var nm = epl["skill" + k]; if(!nm) return null;
                 var lv = effSkillLv(nm, pl["s"+k+"Lv"], isLvManual(pl), cardLvType(pl), k, "타자", (sdState["pts_" + slot] || []));
                 var nb = natSkillMismatch(nm, "타자", pl.cardType) ? "국가대표 전용 스킬입니다. 지금 카드 종류에는 붙을 수 없으니 확인해 주세요" : "";
-                return (<SkBadge key={k} name={nm} lv={lv} note={nb} wide={true} />);
+                return (<SkBadge key={k} name={nm} cat="타자" lv={lv} note={nb} wide={true} />);
               })}
             </div>
             {(function(){
               var skSc=calc.skillScore;  /* 포지션 특훈 스킬 보너스 포함 */
-              return (<div style={Object.assign({ textAlign: "center", fontSize: 17, fontWeight: 800, color: pctColor(skSc, allBatSkillScores, "gold"), fontFamily: "var(--m)", overflow: "hidden" }, skHide)}>{skSc||""}</div>);
+              /* 숫자는 중립색 · 색은 아래 상위 % 에만(12-10 A+). 전에는 라인업 안 타자끼리 견준 진하기였다(고객센터 2ebe7a1b) */
+              return (<div style={Object.assign({ textAlign: "center", overflow: "hidden" }, skHide)}>
+                <div title={lvTip("sk", pl, "타자", lvSk)} style={{ fontSize: 17, fontWeight: 800, color: "var(--t1)", fontFamily: "var(--m)" }}>{skSc||""}</div>
+                {skSc ? (<LvCap pct={lvSk} tip={lvTip("sk", pl, "타자", lvSk)} />) : null}
+              </div>);
             })()}
             <div style={{ minWidth: 0, textAlign: "center" }}>
               <div style={{ fontSize: 16, fontFamily: "var(--m)", display: "flex", gap: 8, justifyContent: "center" }}><PotVal label={"풀"} grade={pl.pot1} /><PotVal label={"클"} grade={pl.pot2} /></div>
@@ -8006,6 +8101,9 @@ function LineupPage(p) {
       </div>
     );
     var calc = calcPitSD(pl, slot);
+    /* 수준(상위 %) — 라인업 분석 · 전력공유와 같은 분포 · 견줌 (2026-12-10). 제구 · 구속을 안 넣은 투수는 훈련 % 를 안 보임(실제보다 낮게 나옴) */
+    var lvCat = skillCatOf(pl), lvMiss = ctlMissing(pl) || velMissing(pl, sdState);
+    var lvSk = shareSkillPct(pl, lvCat, slot, sdState["pts_" + slot]), lvTr = lvMiss ? null : shareTrainPct(pl), lvSp = lvSpecPct(pl);
     var isSel = selId === pl.id;
     var psp = skSplit ? skillSplitOf(pitSkillsOf(pl, slot), pitCatSplit(pl)) : null;
     var pItems = [["속", calc.speed || 0, VEL_COLOR], ["변", calc.change, "#AB47BC"], ["구", calc.stuff, "#FF7043"], ["제", calc.control || 0, "#26A69A"]];
@@ -8021,33 +8119,39 @@ function LineupPage(p) {
             {mob && (<div style={{ marginTop: 3, display: "flex", flexDirection: "column", gap: 2 }}>
               {psp ? (<SplitMini sp={psp} items={pItems} max={pitSplitMax} row={idx} />) : (<StatBox mini={true} cols={4} items={pItems} />)}
               {psp && splitChips(psp).length > 0 && (<div style={{ display: "flex", gap: 3, flexWrap: "wrap" }}>{splitChips(psp, true).map(function (c, i) { return (<SplitChip key={i} c={c} mini={true} />); })}</div>)}
-              <div className="sk-anim" style={{ display: "flex", gap: 3, flexWrap: "wrap", maxHeight: skSplit ? 0 : 60, opacity: skSplit ? 0 : 1, overflow: "hidden", transition: "max-height " + (0.35 * SPLIT_SLOW) + "s ease, opacity " + (0.22 * SPLIT_SLOW) + "s ease" }}>
-                {[1,2,3].map(function(k){ var nm = pl["skill" + k]; if(!nm) return null;
-                  var pcat = pl.position === "선발" ? "선발" : pl.position === "마무리" ? "마무리" : "중계";
-                  return (<MiniSk key={k} name={nm} lv={effSkillLv(nm, pl["s"+k+"Lv"], isLvManual(pl), cardLvType(pl), k, pcat, (sdState["pts_" + slot] || []))} />); })}
-              </div>
-              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                <span title={ctlMissing(pl) ? CTL_MISS_TIP : undefined}><MiniLine label="훈" value={ctlMissing(pl) ? (<React.Fragment>{(velMissing(pl, sdState) ? "?" : (pl.trainVel||0)) + "·" + (pl.trainC||0) + "·" + (pl.trainS||0) + "·"}<span style={{ color: CTL_MISS_COLOR, fontWeight: 800 }}>{"?"}</span></React.Fragment>) : [velMissing(pl, sdState) ? "?" : (pl.trainVel||0), pl.trainC||0, pl.trainS||0, pl.trainCtl||0].join("·")} /></span>
-                <MiniLine label="특" value={[pl.specVel||0, pl.specChange||0, pl.specStuff||0, pl.specControl||0].join("·")} />
-                {!skSplit && (<MiniLine label="스" value={calc.skillScore || 0} bold={true} />)}
-                <span style={{ display: "inline-flex", gap: 4, fontSize: 11, fontFamily: "var(--m)" }}>
-                  <PotVal label="장" grade={pl.pot1} /><PotVal label="침" grade={pl.pot2} />
-                  {pl.pot3 && pl.potType3 && !NO_AWAKEN_CARDS[pl.cardType] && (<PotVal label={awkShort(pl.potType3)} grade={pl.pot3} />)}
-                </span>
-              </div>
+              <span style={{ display: "inline-flex", gap: 6, fontSize: 11, fontFamily: "var(--m)" }}>
+                <PotVal label="장" grade={pl.pot1} /><PotVal label="침" grade={pl.pot2} />
+                {pl.pot3 && pl.potType3 && !NO_AWAKEN_CARDS[pl.cardType] && (<PotVal label={awkShort(pl.potType3)} grade={pl.pot3} />)}
+              </span>
             </div>)}
           </div>
           {mob ? (<div style={{ textAlign: "center" }}><GS val={calc.total.toFixed(1)} size={20} grad="linear-gradient(135deg,#CE93D8,#7B1FA2)" />{wtTag(slot, idx, false, calc.total, true)}</div>) : null}
+          {/* 폰 — 선수 정보 아래 줄 전체: 스킬 3칸 한 줄 + 훈 · 특 · 스 3칸 — 12-10 A+ (C안 배치). 제구 · 구속을 안 넣었으면 훈련 칸은 '?' · 입력 필요 */}
+          {mob && (<div style={{ gridColumn: "1 / -1", display: "flex", flexDirection: "column", gap: 6, marginTop: 2, minWidth: 0 }}>
+            {!skSplit && (<div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 5 }}>
+              {[1,2,3].map(function(k){ var nm = pl["skill" + k]; if(!nm) return null;
+                var pcat = pl.position === "선발" ? "선발" : pl.position === "마무리" ? "마무리" : "중계";
+                return (<MiniSk key={k} name={nm} cat={pcat} lv={effSkillLv(nm, pl["s"+k+"Lv"], isLvManual(pl), cardLvType(pl), k, pcat, (sdState["pts_" + slot] || []))} />); })}
+            </div>)}
+            <div style={{ display: "grid", gridTemplateColumns: "1.15fr 1fr 0.85fr", gap: 8, paddingTop: 6, borderTop: "1px solid var(--bd)" }}>
+              <LvCell label="훈" value={<LvNums items={[velMissing(pl, sdState) ? ["?", CTL_MISS_COLOR] : [pl.trainVel || 0, VEL_COLOR], [pl.trainC || 0, "#AB47BC"], [pl.trainS || 0, "#FF7043"], ctlMissing(pl) ? ["?", CTL_MISS_COLOR] : [pl.trainCtl || 0, "#26A69A"]]} />}
+                pct={lvTr} tip={lvMiss ? CTL_MISS_TIP : lvTip("tr", pl, lvCat, lvTr)} none={lvMiss ? "입력 필요" : ""} noneColor={CTL_MISS_COLOR} />
+              <LvCell label="특" value={<LvNums items={[[pl.specVel || 0, VEL_COLOR], [pl.specChange || 0, "#AB47BC"], [pl.specStuff || 0, "#FF7043"], [pl.specControl || 0, "#26A69A"]]} />} pct={lvSp} tip={lvTip("sp", pl, lvCat, lvSp)} />
+              {!skSplit ? (<LvCell big={true} label="스" value={calc.skillScore || 0} pct={calc.skillScore ? lvSk : null} tip={lvTip("sk", pl, lvCat, lvSk)} />) : (<span />)}
+            </div>
+          </div>)}
           {!mob && (<React.Fragment>
             <div style={{ textAlign: "center" }}><GS val={calc.total.toFixed(1)} size={28} grad="linear-gradient(135deg,#CE93D8,#7B1FA2)" />{wtTag(slot, idx, false, calc.total, false)}</div>
             {psp ? (<div style={{ minWidth: 0, overflow: "hidden", containerType: "inline-size" }}><SplitStatBox sp={psp} items={pItems} max={pitSplitMax} pit={true} row={idx} /></div>) : (<StatBox barH={8} max={pitBarMax} items={pItems} />)}
             <div title={ctlMissing(pl) ? "훈련 (속·변·구·제) — " + CTL_MISS_TIP : velMissing(pl, sdState) ? "훈련 (속·변·구·제) — " + VEL_MISS_TIP : "훈련 (속·변·구·제)"} style={{ minWidth: 0, cursor: (ctlMissing(pl) || velMissing(pl, sdState)) ? "help" : undefined }}>
               <NumBox items={[velMissing(pl, sdState) ? ["?", CTL_MISS_COLOR] : [pl.trainVel || 0, VEL_COLOR], [pl.trainC || 0, "#AB47BC"], [pl.trainS || 0, "#FF7043"], ctlMissing(pl) ? ["?", CTL_MISS_COLOR] : [pl.trainCtl || 0, "#26A69A"]]} />
+              <LvCap pct={lvTr} tip={lvTip("tr", pl, lvCat, lvTr)} />
             </div>
             <div title={"특훈 (속·변·구·제)"} style={{ minWidth: 0 }}>
               <NumBox items={[[pl.specVel || 0, VEL_COLOR], [pl.specChange || 0, "#AB47BC"], [pl.specStuff || 0, "#FF7043"], [pl.specControl || 0, "#26A69A"]]} />
+              <LvCap pct={lvSp} tip={lvTip("sp", pl, lvCat, lvSp)} />
             </div>
-            <div style={Object.assign({ display: "flex", flexDirection: "column", gap: 1, overflow: "hidden" }, pkHide)}>
+            <div className="skcol" style={Object.assign({ display: "flex", flexDirection: "column", gap: 4, overflow: "hidden" }, pkHide)}>
               {[1,2,3].map(function(k){
                 var nm = pl["skill" + k]; if(!nm) return null;
                 var pcat = pl.position === "선발" ? "선발" : pl.position === "마무리" ? "마무리" : "중계";
@@ -8055,12 +8159,15 @@ function LineupPage(p) {
                 /* 자리를 옮기면 변형이 안 맞게 된다 — 옮긴 자리에서 바로 보이게 */
                 var hint = skillSlotHint(nm, slotGroupOf(slot, sdState.bpcIdx, sdState.isWinSplit, rpOrd), pcat);
                 var nb = natSkillMismatch(nm, pcat, pl.cardType) ? "국가대표 전용 스킬입니다. 지금 카드 종류에는 붙을 수 없으니 확인해 주세요" : "";
-                return (<SkBadge key={k} name={nm} lv={lv} warn={hint} note={nb} wide={true} />);
+                return (<SkBadge key={k} name={nm} cat={pcat} lv={lv} warn={hint} note={nb} wide={true} />);
               })}
             </div>
             {(function(){
               var skSc=calc.skillScore;  /* 포지션 특훈 스킬 보너스 포함 */
-              return (<div style={Object.assign({ textAlign: "center", fontSize: 17, fontWeight: 800, color: pctColor(skSc, allPitSkillScores, "blue"), fontFamily: "var(--m)", overflow: "hidden" }, pkHide)}>{skSc||""}</div>);
+              return (<div style={Object.assign({ textAlign: "center", overflow: "hidden" }, pkHide)}>
+                <div title={lvTip("sk", pl, lvCat, lvSk)} style={{ fontSize: 17, fontWeight: 800, color: "var(--t1)", fontFamily: "var(--m)" }}>{skSc||""}</div>
+                {skSc ? (<LvCap pct={lvSk} tip={lvTip("sk", pl, lvCat, lvSk)} />) : null}
+              </div>);
             })()}
             <div style={{ minWidth: 0, textAlign: "center" }}>
               <div style={{ fontSize: 16, fontFamily: "var(--m)", display: "flex", gap: 8, justifyContent: "center" }}><PotVal label={"장"} grade={pl.pot1} /><PotVal label={"침"} grade={pl.pot2} /></div>
@@ -8263,7 +8370,7 @@ function LineupPage(p) {
       {/* Tables */}
       <div style={{ background: "var(--card)", borderRadius: 12, border: "1px solid var(--bd)", overflow: "hidden", marginBottom: 12 }}>
         <SH title="타선" icon="⚔️" count={diamondPl + "/9"} cntCls={mob && blUndo ? "sk-hide" : "sk-cnt-n" + (bulbOn() ? " sk-cnt-b" : "")} color="#FFD54F" right={<React.Fragment>{bulbBtn(mob && !!blUndo)}{splitBtn(mob && !!blUndo)}{blHeadEl(realTotal)}</React.Fragment>} />{rcvStrip("bat")}{skSplit && mob && (<div style={{ display: "flex", alignItems: "center", gap: 6, padding: "4px 10px", fontSize: 11, color: "var(--td)", borderBottom: "1px solid var(--bd)" }}><i style={{ display: "inline-block", width: 14, height: 7, borderRadius: 4, background: "linear-gradient(90deg,#EF535066,#EF5350)" }} />{"막대 속 기본"}<i style={{ display: "inline-block", width: 10, height: 7, borderRadius: 4, background: "linear-gradient(90deg,#FFE9A8," + SPLIT_GOLD + ")", marginLeft: 4 }} /><b style={{ color: "var(--vf-gold)" }}>{"+스킬"}</b>{"→ 끝의 합친 값"}</div>)}
-        <div style={{ overflowX: "auto" }}>{!mob && (<LineupHead first="타자" split={skSplit} />)}{lBats.map(function(x, i) { return batRow(x.slot, x.pl, i); })}</div>
+        <div style={{ overflowX: "auto" }}><LvLegend mob={mob} />{!mob && (<LineupHead first="타자" split={skSplit} />)}{lBats.map(function(x, i) { return batRow(x.slot, x.pl, i); })}</div>
       </div>
       <div style={{ background: "var(--card)", borderRadius: 12, border: "1px solid var(--bd)", overflow: "hidden", marginBottom: 12 }}>
         <SH title="선발 로테이션" icon="🔥" count={spPl.length + "/5"} color="#AB47BC" right={splitBtn()} />{rcvStrip("pit")}
@@ -10282,7 +10389,7 @@ function dexRank(e, q, cho) {
 /* 걸러서 정렬한 결과. 질의가 없으면 그냥 센 카드부터 보여준다.
    opt.keep(e) — 더 거를 조건 · opt.scoreOf(e) — 정렬 점수 (연구소는 표준 점수를 넘긴다). 안 주면 9각성 점수 */
 function dexSearch(index, slot, q, cardType, team, opt) {
-  var qq = String(q || "").trim().toLowerCase();
+  var qq = splitJamo(String(q || "").trim().toLowerCase());   /* PC 입력기가 자음 둘을 묶은 겹자음(ㄱ + ㅅ → ㄳ)을 풀어 초성으로 본다 (2026-12-10) */
   var cho = isChoQuery(qq);
   var keep = opt && opt.keep, scoreOf = opt && opt.scoreOf;
   var hit = [];
@@ -12195,13 +12302,13 @@ function MyPlayersPage(p) {
               {isBat ? ((pl.specPower||0) + "/" + (pl.specAccuracy||0) + "/" + (pl.specEye||0) + "/" + (pl.specPatience||0)) : ((pl.specVel||0) + "/" + (pl.specChange||0) + "/" + (pl.specStuff||0) + "/" + (pl.specControl||0))}
             </div>
             {/* Skills - all 3 visible */}
-            <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+            <div className="skcol" style={{ display: "flex", flexDirection: "column", gap: 2 }}>
               {!pl.skill1 && (<span style={{ fontSize: 11, color: "var(--td)" }}>{"-"}</span>)}
               {[1,2,3].map(function(k){
                 var nm = pl["skill" + k]; if(!nm) return null;
                 var lv = effSkillLv(nm, pl["s"+k+"Lv"], isLvManual(pl), cardLvType(pl), k, getSkillCat(pl), ptSkillsFor(pl));
                 var nb = natSkillMismatch(nm, getSkillCat(pl), pl.cardType) ? "국가대표 전용 스킬입니다. 지금 카드 종류에는 붙을 수 없으니 확인해 주세요" : "";
-                return (<SkBadge key={k} name={nm} lv={lv} note={nb} />);
+                return (<SkBadge key={k} name={nm} cat={getSkillCat(pl)} lv={lv} note={nb} />);
               })}
             </div>
             {/* Potential */}
@@ -15918,8 +16025,8 @@ export default function App(){
 
   var CSS=(<style>{"\
     @import url('https://fonts.googleapis.com/css2?family=Oswald:wght@400;500;600;700&family=Noto+Sans+KR:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700;800&display=swap');\
-    :root{--acc-ink:#1a1300;--vf-warn:#FFB74D;--vf-ok:#81C784;--vf-err:#FF8A80;--vf-red:#E57373;--vf-info:#4FC3F7;--vf-gold:#FFD54F;--bg:#0d1117;--side:#0a0e14;--card:rgba(22,27,38,0.8);--inner:rgba(255,255,255,0.03);--bd:rgba(255,255,255,0.06);--re:rgba(255,255,255,0.015);--bar:rgba(255,255,255,0.06);--ta:rgba(255,213,79,0.06);--t1:#e6edf3;--t2:#8b949e;--td:rgba(255,255,255,0.35);--acc:#FFD54F;--acp:#CE93D8;--h:'Oswald',sans-serif;--m:'JetBrains Mono',monospace;}\
-    .light{--acc-ink:#ffffff;--vf-warn:#b45309;--vf-ok:#2e7d32;--vf-err:#c62828;--vf-red:#c62828;--vf-info:#0277bd;--vf-gold:#b45309;--bg:#f8fafc;--side:#eef2f7;--card:rgba(255,255,255,0.98);--inner:rgba(0,0,0,0.025);--bd:rgba(0,0,0,0.10);--re:rgba(0,0,0,0.02);--bar:rgba(0,0,0,0.07);--ta:rgba(180,83,9,0.08);--t1:#1e293b;--t2:#475569;--td:rgba(0,0,0,0.45);--acc:#b45309;--acp:#7c3aed;}\
+    :root{--acc-ink:#1a1300;--vf-warn:#FFB74D;--vf-ok:#81C784;--vf-err:#FF8A80;--vf-red:#E57373;--vf-info:#4FC3F7;--vf-gold:#FFD54F;--bg:#0d1117;--side:#0a0e14;--card:rgba(22,27,38,0.8);--inner:rgba(255,255,255,0.03);--bd:rgba(255,255,255,0.06);--re:rgba(255,255,255,0.015);--bar:rgba(255,255,255,0.06);--ta:rgba(255,213,79,0.06);--t1:#e6edf3;--t2:#8b949e;--td:rgba(255,255,255,0.35);--acc:#FFD54F;--acp:#CE93D8;--lv1:#F2C46B;--lv1-bg:rgba(242,196,107,0.15);--lv5:#E5C07B;--lv20:#8EC5A4;--lv50:#8AB4F8;--lv-low:#8B95A5;--chip-bg:#202734;--chip-bd:#3B4658;--chip-tx:#EDF2F7;--chip-sub:#A8B3C4;--gr0:#ff5a52;--gr1:#c77dff;--gr2:#4fa8ff;--gr3:#7ccf4a;--gr4:#9aa0a6;--h:'Oswald',sans-serif;--m:'JetBrains Mono',monospace;}\
+    .light{--acc-ink:#ffffff;--vf-warn:#b45309;--vf-ok:#2e7d32;--vf-err:#c62828;--vf-red:#c62828;--vf-info:#0277bd;--vf-gold:#b45309;--bg:#f8fafc;--side:#eef2f7;--card:rgba(255,255,255,0.98);--inner:rgba(0,0,0,0.025);--bd:rgba(0,0,0,0.10);--re:rgba(0,0,0,0.02);--bar:rgba(0,0,0,0.07);--ta:rgba(180,83,9,0.08);--t1:#1e293b;--t2:#475569;--td:rgba(0,0,0,0.45);--acc:#b45309;--acp:#7c3aed;--lv1:#7A5410;--lv1-bg:rgba(128,91,19,0.11);--lv5:#805B13;--lv20:#226B45;--lv50:#245FB5;--lv-low:#596579;--chip-bg:#F1F4F8;--chip-bd:#CDD5E0;--chip-tx:#182230;--chip-sub:#526175;--gr0:#d93025;--gr1:#7c3aed;--gr2:#1a73e8;--gr3:#2f8a2f;--gr4:#6b7280;}\
     *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;}html{-webkit-text-size-adjust:100%;}body{margin:0;font-family:'Noto Sans KR',sans-serif;background:var(--bg);overflow-x:hidden;-webkit-font-smoothing:antialiased;}\
     ::-webkit-scrollbar{width:4px;height:4px;}::-webkit-scrollbar-track{background:transparent;}::-webkit-scrollbar-thumb{background:rgba(255,255,255,0.08);border-radius:2px;}\
     .light ::-webkit-scrollbar-thumb{background:rgba(0,0,0,0.15);}\
@@ -15930,6 +16037,7 @@ export default function App(){
     @media (max-width:340px){.nav-beta{display:none;}}.lu-arrow{opacity:0;transition:opacity 0.15s;}.lu-row:hover .lu-arrow{opacity:1;}@media (hover:none){.lu-arrow{opacity:0.45;}}\
     .dm-drag{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;}.dm-drag img{-webkit-user-drag:none;pointer-events:none;}\
     @media (max-width:389px){.sk-cnt-b{display:none;}}\
+    .skcol{container-type:inline-size;}@container (max-width:110px){.skc-g{display:none;}.skc{padding:0 3px!important;gap:3px!important;}.skc-lv{min-width:13px!important;padding:0 1px!important;font-size:10px!important;}.skc-n{font-size:11px!important;}}\
     @keyframes bulbGlow{0%,100%{box-shadow:0 0 4px rgba(255,201,60,0.3);}50%{box-shadow:0 0 15px rgba(255,201,60,0.8);}}.bulb-btn:not(:disabled){animation:bulbGlow 2.8s ease-in-out infinite;}@media (prefers-reduced-motion:reduce){.bulb-btn:not(:disabled){animation:none;}}\
     @keyframes skGlow{0%{text-shadow:0 0 0 rgba(255,201,60,0);}35%{text-shadow:0 0 12px rgba(255,201,60,0.95),0 0 2px rgba(255,201,60,0.9);}100%{text-shadow:0 0 0 rgba(255,201,60,0);}}.sk-glow{animation:skGlow 0.9s ease-out both;}.sk-btn-tight .sk-btn-txt{display:none;}.sk-box{display:flex;align-items:center;column-gap:10px;row-gap:5px;width:100%;}.sk-chips{display:flex;flex-direction:column;gap:3px;min-width:0;}@keyframes skFade{from{opacity:0;}to{opacity:1;}}.sk-fadein{animation:skFade 0.35s ease both;}.sk-shine{position:absolute;top:0;bottom:0;left:0;width:60%;background:linear-gradient(90deg,transparent,rgba(255,255,255,0.75),transparent);transform:translateX(-120%);animation:skShine 0.8s ease-out both;}@keyframes skShine{from{transform:translateX(-120%);}to{transform:translateX(260%);}}@media (hover:hover){.sk-bar:hover{filter:brightness(1.12);}}@container (max-width:339px){.sk-box{flex-wrap:wrap;}.sk-chips{flex-direction:row;flex-wrap:wrap;flex-basis:100%;}}.sk-hide{display:none;}@media (max-width:359px){.sk-btn-txt{display:none;}.sk-cnt-n{display:none;}}@media (prefers-reduced-motion:reduce){.sk-anim{transition:none!important;}.sk-glow,.sk-fadein{animation:none!important;}.sk-shine{display:none;}}\
     select{-webkit-appearance:none;appearance:none;background-image:url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%238b949e' d='M6 8L1 3h10z'/%3E%3C/svg%3E\");background-repeat:no-repeat;background-position:right 8px center;padding-right:24px;}\
