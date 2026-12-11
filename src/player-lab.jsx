@@ -10,7 +10,8 @@
      골글은 늘 선택 팀, 올스타는 그대로, 타팀 라이브는 넣을 수 없어 목록에서 빠진다 ·
      팀을 고르면 'FA 빼기' 단추가 나와 FA · WC 카드를 목록에서 뺄 수 있다(순위는 그대로, 12-10 고객센터 553d7392 · 사용자) ·
      임팩트 카드는 연도 자리에 임팩트 종류(좌완에이스 등)를 보인다(12-10 같은 글)
-   - 연도덱 = 그 해 연도 구간을 켬(임팩트는 어느 연도든 받는다) · 같은 선수의 여러 카드는 모두 보인다
+   - 연도덱 = 그 해 연도 구간을 켬(임팩트는 어느 연도든 받는다) · 같은 선수의 여러 카드는 모두 보인다 ·
+     타자 · 투수 연도는 따로 기억 — 포지션을 바꿔도 같은 쪽 연도 그대로, 그 포지션에 그 해 카드가 없을 때만 비움(player-lab-year.js, 12-11 고객센터 2c4ae7b0)
    - 랭커 사용 = in100 최신 판의 덱이 라인업에 쓴 비율(player-lab-usage.js) — 구단을 고르면 그 구단 덱만, 5덱 미만이면 숨긴다(12-01 사용자)
    - 1 · 10 · 30% 의 스킬 조합 · 훈련 · 특훈은 player-lab-sets.js 의 대표 설정(11-30 사용자) — 화면에 보이는 설정 그대로 점수를 센다
    - 이 파일은 연구소에서 이 탭을 열 때만 받는다(React.lazy). 계산 · 도감 · 사진은 tools 로 받는다 */
@@ -18,6 +19,7 @@ import React from "react";
 import { Pill, Seg } from "./skill-ui.jsx";
 import { PLAB_SETS } from "./player-lab-sets.js";
 import { PLAB_USE_MIN, plabUseCount, plabUseOf } from "./player-lab-usage.js";
+import { plabPosChange, plabYearPick } from "./player-lab-year.js";
 
 /* 상황 묶음 — 대표 설정 표를 늘 같이 넘긴다 */
 var mkCtx = function (tools, team, year, isBat) { return tools.ctx(team, year, isBat, PLAB_SETS); };
@@ -30,7 +32,7 @@ var TOPS = [[0.1, "상위 0.1%", "스킬 · 훈련 · 특훈이 상위 0.1% — 
   [10, "상위 10%", "기본 — 스킬 · 훈련 · 특훈이 상위 10%(일반적으로 키운 경우)", "10%"], [30, "상위 30%", "스킬 · 훈련 · 특훈이 상위 30%", "30%"]];
 var TOP_NAME = { 0.1: "상위 0.1%", 1: "상위 1%", 10: "상위 10%", 30: "상위 30%" };
 var CTS = ["골든글러브", "시그니처", "임팩트", "국가대표", "라이브", "올스타"];
-var KEEP = { pos: "SS", top: 10, team: "", year: "", ct: "", mine: false, noFa: false };     /* 다른 메뉴에 갔다 와도 고른 것 그대로 */
+var KEEP = { pos: "SS", top: 10, team: "", year: "", yearBat: "", yearPit: "", ct: "", mine: false, noFa: false };     /* 다른 메뉴에 갔다 와도 고른 것 그대로 · year = 지금 쓰는 연도, yearBat · yearPit = 타자 · 투수 쪽에 기억한 연도 */
 var CACHE = {};                                                                    /* 상황 → 줄 세운 목록 */
 var PAGE = 50;
 var f1 = function (v) { return (Math.round(v * 10) / 10).toFixed(1); };
@@ -51,6 +53,11 @@ function cardsOf(dex, pos) {
     if (isBatPos(pos)) return r.role === "타자" && r.subPosition === pos;
     return r.role !== "타자" && (r.position === pos || (pos === "중계" && r.position !== "선발" && r.position !== "마무리"));
   });
+}
+/* 연도덱 고르기 칸 목록 — 그 포지션 카드의 연도(임팩트는 연도가 없어 뺌), 새 해부터 */
+function yearsOf(dex, pos) {
+  var c = {}; cardsOf(dex, pos).forEach(function (r) { if (r.year && r.cardType !== "임팩트") c[r.year] = (c[r.year] || 0) + 1; });
+  return Object.keys(c).sort(function (a, b) { return b - a; });
 }
 /* 그 상황의 순위 — 한 번 센 것은 기억한다(도감 판 dv 가 바뀌면 새로) */
 function rankOf(tools, dv, pos, top, team, year) {
@@ -227,10 +234,9 @@ export default function PlayerLabPage(p) {
     : (mob ? "랭커 = " : "랭커 사용 = ") + rkDecks;
   var rkTip = function (u) { return !rkOn ? rkNote : u ? rkDecks + " 중 " + u + "덱이 라인업에 씀" : rkDecks + " 중 쓴 덱이 없어요"; };
   var own = React.useMemo(function () { var o = {}; (p.players || []).forEach(function (x) { if (x && x.dbId) o[tools.canon(x.dbId)] = 1; }); return o; }, [p.players]);
-  var years = React.useMemo(function () {
-    var c = {}; cardsOf(tools.dex(), pos).forEach(function (r) { if (r.year && r.cardType !== "임팩트") c[r.year] = (c[r.year] || 0) + 1; });
-    return Object.keys(c).sort(function (a, b) { return b - a; });
-  }, [dv, pos]);
+  var years = React.useMemo(function () { return yearsOf(tools.dex(), pos); }, [dv, pos]);
+  /* 포지션을 바꾸면 같은 쪽(타자 / 투수)에 기억한 연도를 그대로 — 새 포지션에 그 해 카드가 없을 때만 '연도덱 없음'(12-11 고객센터 2c4ae7b0) */
+  var pickPos = function (v) { set(plabPosChange(st, v, isBatPos(v), yearsOf(tools.dex(), v))); };
 
   /* 상세가 쓰는 다른 상황 순위 — 없으면 하나씩 세고 다시 그린다(한꺼번에 세면 화면이 멈춘다) */
   var cached = function (t, tm, y) { var key = [dv, pos, t, (tm === undefined ? team : tm) || "-", (y === undefined ? year : y) || "-"].join("|"); return CACHE[key] || null; };
@@ -281,19 +287,19 @@ export default function PlayerLabPage(p) {
 
   var controls = (<div style={Object.assign({}, card, { padding: mob ? 10 : 12, marginBottom: 10 })}>
     {mob ? (<div style={{ display: "flex", gap: 8 }}>
-      <select aria-label="포지션" value={pos} onChange={function (e) { set({ pos: e.target.value, year: "" }); }} style={Object.assign({}, sel, { flex: "1 1 0", minWidth: 0 })}>
+      <select aria-label="포지션" value={pos} onChange={function (e) { pickPos(e.target.value); }} style={Object.assign({}, sel, { flex: "1 1 0", minWidth: 0 })}>
         {POS.map(function (x) { return <option key={x[0]} value={x[0]}>{POS_NAME[x[0]]}</option>; })}
       </select>
       <select aria-label="팀" value={team} onChange={function (e) { set({ team: e.target.value }); }} style={Object.assign({}, sel, { flex: "1 1 0", minWidth: 0 })}>
         <option value="">{"전체(팀 무관)"}</option>{teamOpts.map(function (t) { return <option key={t} value={t}>{t + " 덱" + (t === myTeam ? " (내 덱)" : "")}</option>; })}
       </select>
-    </div>) : (<Seg label="포지션" small value={pos} onChange={function (v) { set({ pos: v, year: "" }); }} items={POS.map(function (x) { return [x[0], x[1], POS_NAME[x[0]]]; })} />)}
+    </div>) : (<Seg label="포지션" small value={pos} onChange={pickPos} items={POS.map(function (x) { return [x[0], x[1], POS_NAME[x[0]]]; })} />)}
     <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginTop: 8 }}>
       <Seg label="키운 정도" small={mob} grow={mob} style={mob ? { width: "100%" } : null} value={top} onChange={function (v) { set({ top: v }); }} items={TOPS} />
       {!mob && (<select aria-label="팀" value={team} onChange={function (e) { set({ team: e.target.value }); }} style={sel}>
         <option value="">{"전체(팀 무관)"}</option>{teamOpts.map(function (t) { return <option key={t} value={t}>{t + " 덱" + (t === myTeam ? " (내 덱)" : "")}</option>; })}
       </select>)}
-      <select aria-label="연도덱" value={year} onChange={function (e) { set({ year: e.target.value }); }} style={Object.assign({}, sel, mob ? { flex: "1 1 0", minWidth: 0 } : {}, year ? { borderColor: "var(--acc)", color: "var(--acc)" } : {})}>
+      <select aria-label="연도덱" value={year} onChange={function (e) { set(plabYearPick(isBat, e.target.value)); }} style={Object.assign({}, sel, mob ? { flex: "1 1 0", minWidth: 0 } : {}, { borderColor: year ? "var(--acc)" : "var(--bd)", color: year ? "var(--acc)" : "var(--t1)" })}>
         <option value="">{"연도덱 없음"}</option>{years.map(function (y) { return <option key={y} value={y}>{y + " 연도덱"}</option>; })}
       </select>
       <select aria-label="카드 종류" value={st.ct} onChange={function (e) { set({ ct: e.target.value }); }} style={Object.assign({}, sel, mob ? { flex: "1 1 0", minWidth: 0 } : {})}>
