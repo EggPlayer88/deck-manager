@@ -908,6 +908,25 @@ function canonCardId(id) {
   if (!id || !CARD_ID_ALIAS[id] || findCardExact(id)) return id;
   return CARD_ID_ALIAS[id];
 }
+/* 라이브 카드 '종류'(V1 · V2 · V3)대로 도감 카드를 쓴다 (2026-12-11 고객센터 b71f63f3).
+   전에는 내 선수의 '종류' 칸이 글자만 바뀌고 능력치 · 셋포는 처음 이은 도감 카드(dbId) 그대로라,
+   V2 로 넣고 종류만 V3 로 바꾼 힐리어드가 셋포 8(V2 값)로 나왔다 — 운영 덱에 이렇게 어긋난 라이브 카드가 332장(236명) 있었다.
+   같은 이름 · 구단 · 연도 · 역할의 라이브 카드 중 고른 종류가 딱 한 장 있을 때만 그 카드로 — 없으면(아직 도감에 없는 V3 등) 이은 카드 그대로.
+   저장된 dbId 는 여기서 바꾸지 않는다(내 선수에서 종류를 새로 고르면 그때 dbId 도 그 카드로 바꾼다) */
+var LIVE_TWIN = { n: -1, a: null, z: null, map: null };
+function liveTwinKey(c, lt) { return [c.name, c.team, c.year || "", c.role || "", lt].join("|"); }
+function liveTwin(card, lt) {
+  if (!card || card.cardType !== "라이브" || !lt || !card.liveType || card.liveType === lt) return card;
+  var n = SEED_PLAYERS.length;
+  /* 도감이 새로 들어오면(길이 · 첫 장 · 끝 장이 바뀜) 다시 만든다 */
+  if (!LIVE_TWIN.map || LIVE_TWIN.n !== n || LIVE_TWIN.a !== SEED_PLAYERS[0] || LIVE_TWIN.z !== SEED_PLAYERS[n - 1]) {
+    var m = {};
+    for (var i = 0; i < n; i++) { var c = SEED_PLAYERS[i]; if (!c || c.cardType !== "라이브" || !c.liveType) continue; var k = liveTwinKey(c, c.liveType); m[k] = m[k] ? "dup" : c; }
+    LIVE_TWIN.n = n; LIVE_TWIN.a = SEED_PLAYERS[0]; LIVE_TWIN.z = SEED_PLAYERS[n - 1]; LIVE_TWIN.map = m;
+  }
+  var t = LIVE_TWIN.map[liveTwinKey(card, lt)];
+  return t && t !== "dup" ? t : card;
+}
 function canonSlotIds(slots) {
   var out = {};
   Object.keys(slots || {}).forEach(function (k) { out[k] = canonCardId(slots[k]); });
@@ -930,6 +949,7 @@ function mergePl(userPl) {
   seed = findCard(userPl.dbId);
   /* seed 못 찾으면 userPl 자체 반환 (name/cardType 등이 직접 저장돼 있으면 그대로 표시) */
   if (!seed) return normPlayerSkills(userPl);
+  seed = liveTwin(seed, userPl.liveType);   /* 라이브 '종류'를 바꿨으면 그 종류의 도감 카드로 (2026-12-11 · liveTwin) */
   return normPlayerSkills(Object.assign({}, seed, {
     id: userPl.id, dbId: userPl.dbId,
     trainP: userPl.trainP||0, trainA: userPl.trainA||0, trainE: userPl.trainE||0, trainN: userPl.trainN||0,
@@ -2633,7 +2653,7 @@ function labCard(row, teamName) {
 function labDeckSlots(players, lm) {
   var byPid = {}; (players || []).forEach(function (x) { if (x && x.id) byPid[x.id] = x; });
   var slots = {}, bench = [], used = {}, miss = 0, any = 0;
-  var cardOf = function (pl) { return pl && pl.dbId ? findCard(canonCardId(pl.dbId)) : null; };
+  var cardOf = function (pl) { return pl && pl.dbId ? liveTwin(findCard(canonCardId(pl.dbId)), pl.liveType) : null; };   /* 라이브는 고른 종류의 카드로 (liveTwin, 2026-12-11) */
   LAB_SLOTS.forEach(function (sl) {
     var pl = byPid[(lm || {})[sl]]; if (!pl) return;
     any++;
@@ -3620,7 +3640,7 @@ export { CARD_TYPES, myOrderPut, myOrderMove, myOrderRestore, MY_SORTS, myOrderS
 function __setGlobalPotm(list){ GLOBAL_POTM_LIST = list || []; }
 function __setSeed(a){ SEED_PLAYERS.length = 0; (a||[]).forEach(function(p){ SEED_PLAYERS.push(p); }); }
 function __setSkillData(d){ SKILL_DATA = d || DEFAULT_SKILLS; }
-export { dexAll, findCard, setCustomPlayers, isCustomCard, CUSTOM_MAX, mergePl, __setLiveWeights, __setGlobalPotm, __setSeed, __setSkillData, resolveSkills, DEFAULT_SKILLS, getEnhVal, getPotScoreByType, awkTypesFor, POT_GRADES_AWK, POT_TYPES_AWK_BAT, POT_TYPES_AWK_PIT, potmKey, isPotmFor, getPotmBonus, potmEffect, applyPotmPot, deckPl, getPotmInfo, potmSummary, POTM_LIVE_STAT, POTM_OLSTAR, POTM_SPECIAL_STAT, maxSkillLv, autoSkillLv, effSkillLv, isLvManual, hasPtSkill, ptSkillCount, PT_GROUP_SIZE, PT_GROUPS, PT_MAX_SAME, skillCatOf, normPlayerSkills, normPlayerList, parseHotColdZone, zonesFromRow, canonPlayerName, playerNameGroup, choseong, isChoQuery, dexHay, dexScore, buildDexIndex, dexFitsSlot, dexRank, dexSearch, PLAYER_RENAME, PLAYER_RENAME_BY_TEAM, PLAYER_NAME_GROUPS, canonSkillName, buildDist, compressDist, TRAIN_POINTS, TRAIN_MY_STATS, hasTrainInput, getPercentile, PEAK_SKILLS, PEAK_TRAIN, PEAK_SPEC, PEAK_POT, PEAK_AWK, peakPl, peakSkillSum, peakBuffState, buffName, skillPickable, natSkillMismatch, buildSkillDist, pctFromDist, histFromDist, skillDistKey, slotGroupOf, isWinGroupSlot, rpGroupOf, batMult, BAT_MULT, strMult, strRanks, STR_MULT, RP_WEIGHTS, getRPWeight, rpAppearance, rpOrderMove, rpOrderOf, rpTactic, rpChaseTactic, rpTacKey, rpTacNorm, rpTacLabel, spMult, rpBudget, SP_MULT, skillSlotHint, skillRoleOf, SKILL_ROLE_FIX, SKILL_POS_LIMIT, SKILL_FIXED_BY_POS, SKILL_ALIAS, variantAllowed, pickPaegi, isNatOnlySkill, skillAllowedAt, skillBaseName, DEFAULT_MAJOR, LIVE_SYN_TYPES, liveSynCount, calcSDBonus, sdPick, calcBat, calcPit, getSkillScore, launchAngleReq, launchAngleBonus, launchAngleSkillAdj, launchAngleGain, zonePenalty, ORDER_SKILLS, skillTableName, orderAdjust, orderPl, getW, makeDeckWriter, toDeckFormat, deckLosesAllPlayers, canonJson, normDeck, deckSnap, classifyDeckSave, classifyKeySave, deckShrinkNote, pushAudit, SET_POINTS, FA_SET_PENALTY, cardSetScore, computeLineupSetDeck, detectTeamBuffs, KBO_LEAGUE, KBO_TEAMS, teamKey, sdSideOf, isSelTeam, sdLeagueOf, miTxt, statKey, entryStatKey, statDist, miRanked, matchOne, buildIndex, suggestDeckTeam, FA_CARDS, WILDCARD_CARDS, isOtherTeam, applyTeamFlags, teamFlagStatAdj, SPEC_TRIALS, specTrialsOf, specDistKey, WILDCARD_SET_PENALTY, cardSetPenalty, parseCardCode, OLSTAR_SET_POINTS, NO_AWAKEN_CARDS, awakenScore, betterPot, SD_BAT_ALL, SD_PIT_ALL, SD_RULES, sdWho, SD_ROWS, SD_YEAR_ROWS, SD_TIE_SIDE, optimizeSetDeck, LAB_TIERS, distValueAt, labCat, labScale, labPl, PREBUILT_DIST, PREBUILT_SKILL_DIST, SKILL_TAIL_TOPS, PREBUILT_SKILL_TAIL, LAB_GG_BASE, LAB_GG_OWN_BONUS, LAB_FA_MAX, LAB_GG_STEP, LAB_GG_ANTI_MAX, LAB_OS_ANTI_MAX, LAB_OS_BASE, LAB_OS_OWN_BONUS, LAB_OS_STEP, LAB_BPC_IDX, LAB_SET_POINT, LAB_SLOTS, LAB_PRESET, SHARE_GRADE, shareGrade, sharePot, shareEnh, shareSkillCmp, shareSkillPct, shareTrainScore, shareTrainPct, sqName, labCard, labDeckSlots, LAB_BENCH_N, LAB_USAGE_AT, LAB_USAGE, labUseGroup, labUsageList, labNextEmpty, labSetOf, labRealCounts, labAutoBench, labPickWarn, labStdSdYear, labStdCtxYear, labStdYearGet, labAutoYears, labFaLimit, labGgLimit, isOldOlstar, cardLvType, OLSTAR_SET_POINTS_OLD, OLSTAR_OLD_YEAR, labSdState, LAB_STD_SD, LAB_STD_FIELDS, labStdCtx, labStdPl, labStdRaw, labStdScore, LAB_STD_HOME, labStdGet, labSeatOrder, labBestOrder, labLimits, labYears, labRun, lineupLu, lineupOpts, lineupBat, lineupPit, calcLineupTotal, BAT_SLOTS, SP_SLOTS, RP_SLOTS, CP_MULT };
+export { dexAll, findCard, setCustomPlayers, isCustomCard, CUSTOM_MAX, mergePl, liveTwin, __setLiveWeights, __setGlobalPotm, __setSeed, __setSkillData, resolveSkills, DEFAULT_SKILLS, getEnhVal, getPotScoreByType, awkTypesFor, POT_GRADES_AWK, POT_TYPES_AWK_BAT, POT_TYPES_AWK_PIT, potmKey, isPotmFor, getPotmBonus, potmEffect, applyPotmPot, deckPl, getPotmInfo, potmSummary, POTM_LIVE_STAT, POTM_OLSTAR, POTM_SPECIAL_STAT, maxSkillLv, autoSkillLv, effSkillLv, isLvManual, hasPtSkill, ptSkillCount, PT_GROUP_SIZE, PT_GROUPS, PT_MAX_SAME, skillCatOf, normPlayerSkills, normPlayerList, parseHotColdZone, zonesFromRow, canonPlayerName, playerNameGroup, choseong, isChoQuery, dexHay, dexScore, buildDexIndex, dexFitsSlot, dexRank, dexSearch, PLAYER_RENAME, PLAYER_RENAME_BY_TEAM, PLAYER_NAME_GROUPS, canonSkillName, buildDist, compressDist, TRAIN_POINTS, TRAIN_MY_STATS, hasTrainInput, getPercentile, PEAK_SKILLS, PEAK_TRAIN, PEAK_SPEC, PEAK_POT, PEAK_AWK, peakPl, peakSkillSum, peakBuffState, buffName, skillPickable, natSkillMismatch, buildSkillDist, pctFromDist, histFromDist, skillDistKey, slotGroupOf, isWinGroupSlot, rpGroupOf, batMult, BAT_MULT, strMult, strRanks, STR_MULT, RP_WEIGHTS, getRPWeight, rpAppearance, rpOrderMove, rpOrderOf, rpTactic, rpChaseTactic, rpTacKey, rpTacNorm, rpTacLabel, spMult, rpBudget, SP_MULT, skillSlotHint, skillRoleOf, SKILL_ROLE_FIX, SKILL_POS_LIMIT, SKILL_FIXED_BY_POS, SKILL_ALIAS, variantAllowed, pickPaegi, isNatOnlySkill, skillAllowedAt, skillBaseName, DEFAULT_MAJOR, LIVE_SYN_TYPES, liveSynCount, calcSDBonus, sdPick, calcBat, calcPit, getSkillScore, launchAngleReq, launchAngleBonus, launchAngleSkillAdj, launchAngleGain, zonePenalty, ORDER_SKILLS, skillTableName, orderAdjust, orderPl, getW, makeDeckWriter, toDeckFormat, deckLosesAllPlayers, canonJson, normDeck, deckSnap, classifyDeckSave, classifyKeySave, deckShrinkNote, pushAudit, SET_POINTS, FA_SET_PENALTY, cardSetScore, computeLineupSetDeck, detectTeamBuffs, KBO_LEAGUE, KBO_TEAMS, teamKey, sdSideOf, isSelTeam, sdLeagueOf, miTxt, statKey, entryStatKey, statDist, miRanked, matchOne, buildIndex, suggestDeckTeam, FA_CARDS, WILDCARD_CARDS, isOtherTeam, applyTeamFlags, teamFlagStatAdj, SPEC_TRIALS, specTrialsOf, specDistKey, WILDCARD_SET_PENALTY, cardSetPenalty, parseCardCode, OLSTAR_SET_POINTS, NO_AWAKEN_CARDS, awakenScore, betterPot, SD_BAT_ALL, SD_PIT_ALL, SD_RULES, sdWho, SD_ROWS, SD_YEAR_ROWS, SD_TIE_SIDE, optimizeSetDeck, LAB_TIERS, distValueAt, labCat, labScale, labPl, PREBUILT_DIST, PREBUILT_SKILL_DIST, SKILL_TAIL_TOPS, PREBUILT_SKILL_TAIL, LAB_GG_BASE, LAB_GG_OWN_BONUS, LAB_FA_MAX, LAB_GG_STEP, LAB_GG_ANTI_MAX, LAB_OS_ANTI_MAX, LAB_OS_BASE, LAB_OS_OWN_BONUS, LAB_OS_STEP, LAB_BPC_IDX, LAB_SET_POINT, LAB_SLOTS, LAB_PRESET, SHARE_GRADE, shareGrade, sharePot, shareEnh, shareSkillCmp, shareSkillPct, shareTrainScore, shareTrainPct, sqName, labCard, labDeckSlots, LAB_BENCH_N, LAB_USAGE_AT, LAB_USAGE, labUseGroup, labUsageList, labNextEmpty, labSetOf, labRealCounts, labAutoBench, labPickWarn, labStdSdYear, labStdCtxYear, labStdYearGet, labAutoYears, labFaLimit, labGgLimit, isOldOlstar, cardLvType, OLSTAR_SET_POINTS_OLD, OLSTAR_OLD_YEAR, labSdState, LAB_STD_SD, LAB_STD_FIELDS, labStdCtx, labStdPl, labStdRaw, labStdScore, LAB_STD_HOME, labStdGet, labSeatOrder, labBestOrder, labLimits, labYears, labRun, lineupLu, lineupOpts, lineupBat, lineupPit, calcLineupTotal, BAT_SLOTS, SP_SLOTS, RP_SLOTS, CP_MULT };
 export { velWeighted, velMissing, VEL_COLOR, VEL_MISS_TIP, pitWFill };
 export { LEADER_TABLE, LEADER_STEPS, LEADER_SELF_BONUS, LEADER_MAX_LV, LEADER_RECV_SLOTS, leaderGains, leaderLv, leaderSelfBonus, leaderState, leaderOwn, velCounts };
 /* ── 🧑‍🔬 선수 연구소 — 카드 한 장의 상황별 점수 (2026-11-30 사용자) ───────────────

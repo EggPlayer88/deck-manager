@@ -198,6 +198,25 @@ function canonCardId(id) {
   if (!id || !CARD_ID_ALIAS[id] || findCardExact(id)) return id;
   return CARD_ID_ALIAS[id];
 }
+/* 라이브 카드 '종류'(V1 · V2 · V3)대로 도감 카드를 쓴다 (2026-12-11 고객센터 b71f63f3).
+   전에는 내 선수의 '종류' 칸이 글자만 바뀌고 능력치 · 셋포는 처음 이은 도감 카드(dbId) 그대로라,
+   V2 로 넣고 종류만 V3 로 바꾼 힐리어드가 셋포 8(V2 값)로 나왔다 — 운영 덱에 이렇게 어긋난 라이브 카드가 332장(236명) 있었다.
+   같은 이름 · 구단 · 연도 · 역할의 라이브 카드 중 고른 종류가 딱 한 장 있을 때만 그 카드로 — 없으면(아직 도감에 없는 V3 등) 이은 카드 그대로.
+   저장된 dbId 는 여기서 바꾸지 않는다(내 선수에서 종류를 새로 고르면 그때 dbId 도 그 카드로 바꾼다) */
+var LIVE_TWIN = { n: -1, a: null, z: null, map: null };
+function liveTwinKey(c, lt) { return [c.name, c.team, c.year || "", c.role || "", lt].join("|"); }
+function liveTwin(card, lt) {
+  if (!card || card.cardType !== "라이브" || !lt || !card.liveType || card.liveType === lt) return card;
+  var n = SEED_PLAYERS.length;
+  /* 도감이 새로 들어오면(길이 · 첫 장 · 끝 장이 바뀜) 다시 만든다 */
+  if (!LIVE_TWIN.map || LIVE_TWIN.n !== n || LIVE_TWIN.a !== SEED_PLAYERS[0] || LIVE_TWIN.z !== SEED_PLAYERS[n - 1]) {
+    var m = {};
+    for (var i = 0; i < n; i++) { var c = SEED_PLAYERS[i]; if (!c || c.cardType !== "라이브" || !c.liveType) continue; var k = liveTwinKey(c, c.liveType); m[k] = m[k] ? "dup" : c; }
+    LIVE_TWIN.n = n; LIVE_TWIN.a = SEED_PLAYERS[0]; LIVE_TWIN.z = SEED_PLAYERS[n - 1]; LIVE_TWIN.map = m;
+  }
+  var t = LIVE_TWIN.map[liveTwinKey(card, lt)];
+  return t && t !== "dup" ? t : card;
+}
 function canonSlotIds(slots) {
   var out = {};
   Object.keys(slots || {}).forEach(function (k) { out[k] = canonCardId(slots[k]); });
@@ -366,6 +385,7 @@ function mergePl(userPl) {
   seed = findCard(userPl.dbId);
   /* seed 못 찾으면 userPl 자체 반환 (name/cardType 등이 직접 저장돼 있으면 그대로 표시) */
   if (!seed) return normPlayerSkills(userPl);
+  seed = liveTwin(seed, userPl.liveType);   /* 라이브 '종류'를 바꿨으면 그 종류의 도감 카드로 (2026-12-11 · liveTwin) */
   return normPlayerSkills(Object.assign({}, seed, {
     id: userPl.id, dbId: userPl.dbId,
     trainP: userPl.trainP||0, trainA: userPl.trainA||0, trainE: userPl.trainE||0, trainN: userPl.trainN||0,
@@ -10458,7 +10478,7 @@ function labPitKind(slot) { return slot === "CP" ? "마무리" : slot.charAt(0) 
 function labDeckSlots(players, lm) {
   var byPid = {}; (players || []).forEach(function (x) { if (x && x.id) byPid[x.id] = x; });
   var slots = {}, bench = [], used = {}, miss = 0, any = 0;
-  var cardOf = function (pl) { return pl && pl.dbId ? findCard(canonCardId(pl.dbId)) : null; };
+  var cardOf = function (pl) { return pl && pl.dbId ? liveTwin(findCard(canonCardId(pl.dbId)), pl.liveType) : null; };   /* 라이브는 고른 종류의 카드로 (liveTwin, 2026-12-11) */
   LAB_SLOTS.forEach(function (sl) {
     var pl = byPid[(lm || {})[sl]]; if (!pl) return;
     any++;
@@ -12336,7 +12356,7 @@ function MyPlayersPage(p) {
                 </div></div>)}
               {pl.cardType==="임팩트"&&pl.impactType&&(<div><div style={{ fontSize: 13, color: "var(--td)", marginBottom: 2 }}>{"종류"}</div><span style={{ fontSize: 14, color: "#7D3C98", fontWeight: 700 }}>{pl.impactType}</span></div>)}
               {pl.cardType==="라이브"&&(<div><div style={{ fontSize: 13, color: "var(--td)", marginBottom: 2 }}>{"세트덱"}</div><input type="number" value={pl.setScore||0} onFocus={numSelectOnFocus} onChange={function(e){numTrimZero(e.target);upd(pl.id,"setScore",parseInt(e.target.value)||0);}} style={{ width: 36, padding: "3px 4px", background: "var(--inner)", border: "1px solid var(--acc)", borderRadius: 3, color: "var(--acc)", fontSize: 14, fontFamily: "var(--m)", fontWeight: 700, outline: "none" }} /></div>)}
-              {pl.cardType==="라이브"&&(<div><div style={{ fontSize: 13, color: "var(--td)", marginBottom: 2 }}>{"종류"}</div><select value={pl.liveType||""} onChange={function(e){upd(pl.id,"liveType",e.target.value);}} style={{ width: 44, padding: "3px 2px", fontSize: 13, background: "#1e293b", border: "1px solid #334155", borderRadius: 3, color: "#e2e8f0", outline: "none" }}><option value="">-</option><option value="V1">V1</option><option value="V2">V2</option><option value="V3">V3</option></select></div>)}
+              {pl.cardType==="라이브"&&(<div><div style={{ fontSize: 13, color: "var(--td)", marginBottom: 2 }}>{"종류"}</div><select value={pl.liveType||""} title={"종류를 바꾸면 그 종류의 도감 카드(능력치 · 셋포)로 바뀌어요"} onChange={function(e){var v=e.target.value,tw=liveTwin(findCard(pl.dbId),v);/* 도감에 그 종류 카드가 있으면 카드(dbId)도 같이 바꾼다 — 2026-12-11 b71f63f3 */if(tw&&tw.id&&tw.liveType===v&&tw.id!==canonCardId(pl.dbId))upd(pl.id,"liveType",v,"dbId",tw.id);else upd(pl.id,"liveType",v);}} style={{ width: 44, padding: "3px 2px", fontSize: 13, background: "#1e293b", border: "1px solid #334155", borderRadius: 3, color: "#e2e8f0", outline: "none" }}><option value="">-</option><option value="V1">V1</option><option value="V2">V2</option><option value="V3">V3</option></select></div>)}
               {CARD_STARS_SELECTABLE[pl.cardType]&&(<div><div style={{ fontSize: 13, color: "var(--td)", marginBottom: 2 }}>{"별"}</div><select value={pl.stars||(CARD_STARS[pl.cardType]||5)} onChange={function(e){upd(pl.id,"stars",parseInt(e.target.value));}} style={{ width: 38, padding: "3px 2px", fontSize: 13, background: "#1e293b", border: "1px solid #334155", borderRadius: 3, color: "#e2e8f0", outline: "none" }}>{(pl.cardType==="골든글러브"?[4,5]:[1,2,3,4,5]).map(function(s){return(<option key={s} value={s}>{s}</option>);})}</select></div>)}
               <div><div style={{ fontSize: 13, color: "var(--td)", marginBottom: 2 }}>{"강화"}</div><select value={pl.enhance || ""} onChange={function(e) { upd(pl.id, "enhance", e.target.value); }} style={{ width: 64, padding: "3px 2px", fontSize: 13, background: "#1e293b", border: "1px solid #334155", borderRadius: 3, color: "#e2e8f0", outline: "none" }}>
                 {["5강","6강","7강","8강","9강","10강","1각성","2각성","3각성","4각성","5각성","6각성","7각성","8각성","9각성"].map(function(e) { return (<option key={e} value={e}>{e}</option>); })}
