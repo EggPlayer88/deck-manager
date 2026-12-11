@@ -11,6 +11,7 @@ import { autoPublish as clubAutoPublish, addComment as clubAddComment, loadAlert
 import FeedbackPage from "./feedback-board.jsx";
 import HelpGuide from "./help-guide.jsx";
 import In100Page from "./in100.jsx";
+import LeaderPick from "./leader-pick.jsx";
 /* 🔒 비공개 새 스킬표 — 권한 확인만 여기서(가벼운 RPC). 화면 코드는 권한이 있어 탭을 열 때만 받고(React.lazy),
    표 내용은 그 화면이 서버(skp_get)에서 받는다 — 사이트 코드에는 새 점수가 없다 (supabase/skill_preview.sql) */
 import { skpAccess } from "./skill-preview-api.js";
@@ -9607,39 +9608,80 @@ function LockerRoomPage(p) {
      고를 수 있는 선수마다 그 선수를 리더로 세운 TOTAL 을 세어, 가장 높은 한 명에 ⭐ 추천.
      리더 레벨 · 개인 보너스(레벨 표 값 또는 직접 넣은 값) · 다른 리더는 지금 그대로 두고 그 칸만 바꿔 센다.
      한 선수가 주장과 투수 주장을 같이 맡는 조합은 추천하지 않는다(게임에선 따로 고른다).
-     라커룸 값이 바뀔 때마다 바로 세면 입력이 버벅여서 잠깐(0.35초) 뒤에 센다 */
+     라커룸 값이 바뀔 때마다 바로 세면 입력이 버벅여서 잠깐(0.35초) 뒤에 센다.
+     고르기 칸 후보마다 '영향 +x' 도 같이 센다 — 그 후보를 리더로 둔 TOTAL − 그 리더의 영향력만 뺀 TOTAL(레벨 칸 옆 '영향력 +x점'과 같은 뜻 ·
+     지금 레벨 그대로 · 레벨 5 미만이면 영향력이 없어 안 셈, 2026-12-11 고객센터 2c4ae7b0 · 사용자).
+     TOTAL 을 50번쯤 세야 해서 한꺼번에 세면 화면이 멈춘다(12-11 운영 빌드로 잼: PC 0.4초 · CPU 4배 느린 폰 2.3초 — 영향 없이도 1.3초) →
+     한 번에 12ms 쯤만 세고 브라우저에 차례를 넘기며 나눠 센다. 값은 한꺼번에 셀 때와 같다 */
   var _capRec = useState(null); var capRec = _capRec[0]; var setCapRec = _capRec[1];
   React.useEffect(function () {
-    var timer = setTimeout(function () {
+    var alive = true, timer = setTimeout(function () {
       try {
         var pk = function (s) { var raw = byId(lm[s]); return raw ? deckPl(mergePl(raw) || raw, sdState) : null; };
-        var totalWith = function (key, id) { var sd2 = Object.assign({}, sdState); sd2[key] = id; var tsp = computeLineupSetDeck(pk, sd2); return calcLineupTotal(pk, sd2, lineupOpts(sd2, tsp)); };
-        var one = function (key, list, other) {
+        var totalSd = function (extra) { var sd2 = Object.assign({}, sdState, extra); var tsp = computeLineupSetDeck(pk, sd2); return calcLineupTotal(pk, sd2, lineupOpts(sd2, tsp)); };
+        /* 셀 것 — [이름, sdState 에 덮어쓸 값]. T[이름] = 그 TOTAL */
+        var jobs = [], T = {};
+        var need = function (k, extra) { jobs.push([k, extra]); };
+        var lvBat = leaderLv(sdState.capLv), lvPit = leaderLv(sdState.capPitLv);
+        var plan = function (side, key, list, other, lv) {
           var cand = list.filter(function (pl) { return !other || pl.id !== other; });
+          cand.forEach(function (pl) {
+            var x = {}; x[key] = pl.id; need(side + "t" + pl.id, x);
+            if (lv >= 5) { var y = { _noLead: {} }; y[key] = pl.id; y._noLead[pl.id] = 1; need(side + "n" + pl.id, y); }
+          });
+          if (cand.length) { var z = {}; z[key] = ""; need(side + "none", z); }
+          return cand;
+        };
+        var candBat = plan("b", "capBatId", capCands, sdState.capPitId, lvBat);
+        var candPit = plan("p", "capPitId", pitCands, sdState.capBatId, lvPit);
+        /* 영향력 점수 — 그 리더의 영향력만 뺀 TOTAL 과의 차이 = 같은 쪽 선수들 능력치가 오른 몫(리더 본인 보너스는 빼고). 레벨 5 미만 · 타팀 리더는 없음 */
+        need("now", {});
+        var noLead = function (k, id, lv) { if (!id || leaderLv(lv) < 5 || !capOwn(byId(id))) return; var o = {}; o[id] = 1; need(k, { _noLead: o }); };
+        noLead("nb", sdState.capBatId, sdState.capLv);
+        if (sdState.capPitId !== sdState.capBatId) noLead("np", sdState.capPitId, sdState.capPitLv);
+        var one = function (side, key, cand, lv) {
           if (!cand.length) return null;
-          var rows = cand.map(function (pl) { return { id: pl.id, name: pl.name, t: totalWith(key, pl.id) }; });
-          var none = totalWith(key, "");
+          var inf = {};
+          var rows = cand.map(function (pl) { var t = T[side + "t" + pl.id]; if (lv >= 5) inf[pl.id] = t - T[side + "n" + pl.id]; return { id: pl.id, name: pl.name, t: t }; });
+          var none = T[side + "none"];
           var top = -Infinity; rows.forEach(function (r) { if (r.t > top) top = r.t; });
           var tops = rows.filter(function (r) { return top - r.t < 0.05; });   /* 같은 TOTAL 1등 (0.05 안) */
           var curId = sdState[key] || "";
           var cur = rows.filter(function (r) { return r.id === curId; })[0] || { id: curId, name: "", t: curId ? null : none };
           var flat = rows.length > 1 && tops.length === rows.length;
-          if (flat || !(top > none + 0.05)) return { best: null, cur: cur, flat: flat, more: 0 };
+          if (flat || !(top > none + 0.05)) return { best: null, cur: cur, flat: flat, more: 0, inf: inf };
           /* 1등이 여럿이면 지금 리더가 그 안에 있을 때 지금 리더, 아니면 목록에서 먼저 나오는 사람 */
           var best = tops.filter(function (r) { return r.id === curId; })[0] || tops[0];
-          return { best: best, cur: cur, flat: false, more: tops.length - 1 };
+          return { best: best, cur: cur, flat: false, more: tops.length - 1, inf: inf };
         };
-        /* 영향력 점수 — 그 리더의 영향력만 뺀 TOTAL 과의 차이 = 같은 쪽 선수들 능력치가 오른 몫(리더 본인 보너스는 빼고). 레벨 5 미만 · 타팀 리더는 없음 */
-        var totalSd = function (extra) { var sd2 = Object.assign({}, sdState, extra); var tsp = computeLineupSetDeck(pk, sd2); return calcLineupTotal(pk, sd2, lineupOpts(sd2, tsp)); };
-        var tNow = totalSd({});
-        var infOf = function (id, lv) { if (!id || leaderLv(lv) < 5 || !capOwn(byId(id))) return null; var o = {}; o[id] = 1; return tNow - totalSd({ _noLead: o }); };
-        setCapRec({ bat: one("capBatId", capCands, sdState.capPitId), pit: one("capPitId", pitCands, sdState.capBatId),
-          infBat: infOf(sdState.capBatId, sdState.capLv), infPit: sdState.capPitId !== sdState.capBatId ? infOf(sdState.capPitId, sdState.capPitLv) : null });
+        var infOf = function (k) { return T[k] === undefined ? null : T.now - T[k]; };
+        var i = 0;
+        var step = function () {
+          if (!alive) return;
+          try {
+            var t0 = Date.now();
+            while (i < jobs.length && Date.now() - t0 < 12) { T[jobs[i][0]] = totalSd(jobs[i][1]); i++; }
+            if (i < jobs.length) { timer = setTimeout(step, 0); return; }
+            setCapRec({ bat: one("b", "capBatId", candBat, lvBat), pit: one("p", "capPitId", candPit, lvPit), infBat: infOf("nb"), infPit: infOf("np") });
+          } catch (e) { setCapRec(null); }
+        };
+        step();
       } catch (e) { setCapRec(null); }
     }, 350);
-    return function () { clearTimeout(timer); };
+    return function () { alive = false; clearTimeout(timer); };
   }, [players, lm, sdState]);
   var recBest = function (side) { var r = capRec && capRec[side]; return r && r.best ? r.best.id : ""; };
+  /* 고르기 목록(leader-pick.jsx)의 줄 — 후보마다 '영향 +x'(레벨 5 미만이면 영향 칸 없음 · 타팀 카드는 후보에 없음).
+     다른 리더를 맡은 선수는 세지 않아서(추천과 같음) 값 대신 그 자리를 적는다 (2026-12-11 고객센터 2c4ae7b0) */
+  var infOn = function (side) { var r = capRec && capRec[side]; return !!(r && r.inf && Object.keys(r.inf).length); };
+  var pickRows = function (side, list, subOf) {
+    var r = capRec && capRec[side], on = infOn(side), other = side === "bat" ? sdState.capPitId : sdState.capBatId;
+    return list.map(function (pl) {
+      var v = on ? r.inf[pl.id] : undefined, has = v !== undefined && v !== null;
+      return { id: pl.id, name: pl.name, sub: subOf(pl), star: recBest(side) === pl.id, inf: has ? v : null,
+        tag: on && !has && pl.id === other ? (side === "bat" ? "투수 주장" : "주장") : "" };
+    });
+  };
   /* 고르기 아래 한 줄 — 추천 선수 · 지금보다 오르는 TOTAL · 바꾸기 */
   var recHint = function (r, who, key) {
     if (!r) return null;
@@ -9809,11 +9851,9 @@ function LockerRoomPage(p) {
             <span style={{ fontSize: 15, fontWeight: 800, color: "var(--acc)", fontFamily: "var(--h)" }}>{"주장"}</span>
             <span style={{ fontSize: 11, color: "var(--td)" }}>{"타자·투수 모두 가능"}</span>
           </div>
-          <select value={batCapId} onChange={function(e) { upd("capBatId", e.target.value); }} style={{ width: "100%", padding: "8px 10px", fontSize: 14, background: "#1e293b", border: "1px solid #334155", borderRadius: 6, color: "#e2e8f0", outline: "none", marginBottom: 8, boxSizing: "border-box" }}>
-            <option value="">{"선택 안 함"}</option>
-            {capCands.map(function(pl) { return (<option key={pl.id} value={pl.id}>{pl.name + " · " + (pl.role === "타자" ? (pl.subPosition || "타자") : (pl.position || "투수")) + (recBest("bat") === pl.id ? "  ⭐ 추천" : "")}</option>); })}
-            {batCap && !capOwn(batCap) && (<option key={batCap.id} value={batCap.id}>{batCap.name + " · 타팀 — 주장 불가"}</option>)}
-          </select>
+          <LeaderPick label="주장" mob={mob} value={batCapId} onChange={function (id) { upd("capBatId", id); }} showInf={infOn("bat")}
+            rows={pickRows("bat", capCands, function (pl) { return pl.role === "타자" ? (pl.subPosition || "타자") : (pl.position || "투수"); })}
+            bad={batCap && !capOwn(batCap) ? { id: batCap.id, name: batCap.name, sub: "타팀 — 주장 불가" } : null} />
           {batCap && !capOwn(batCap) && (<div role="alert" style={{ fontSize: 11.5, color: "var(--vf-warn)", margin: "-2px 0 8px", lineHeight: 1.5 }}>{"⚠ " + batCap.name + " 은(는) 타팀 카드라 주장을 맡을 수 없어요 — 자팀 선수로 다시 골라 주세요"}</div>)}
           {recHint(capRec && capRec.bat, "주장", "capBatId")}
           {batCap && (<div style={{ padding: "6px 8px", background: "var(--ta)", borderRadius: 6, marginBottom: 8 }}>
@@ -9849,11 +9889,9 @@ function LockerRoomPage(p) {
             <span style={{ fontSize: 15, fontWeight: 800, color: "var(--acp)", fontFamily: "var(--h)" }}>{"투수 주장"}</span>
             <span style={{ fontSize: 11, color: "var(--td)" }}>{"게임의 투수조장"}</span>
           </div>
-          <select value={pitCapId} onChange={function(e) { upd("capPitId", e.target.value); }} style={{ width: "100%", padding: "8px 10px", fontSize: 14, background: "#1e293b", border: "1px solid #334155", borderRadius: 6, color: "#e2e8f0", outline: "none", marginBottom: 8, boxSizing: "border-box" }}>
-            <option value="">{"선택 안 함"}</option>
-            {pitCands.map(function(pl) { return (<option key={pl.id} value={pl.id}>{pl.name + (pl.subPosition ? " (" + pl.subPosition + ")" : "") + (recBest("pit") === pl.id ? "  ⭐ 추천" : "")}</option>); })}
-            {pitCap && !capOwn(pitCap) && (<option key={pitCap.id} value={pitCap.id}>{pitCap.name + " · 타팀 — 투수 주장 불가"}</option>)}
-          </select>
+          <LeaderPick label="투수 주장" mob={mob} value={pitCapId} onChange={function (id) { upd("capPitId", id); }} showInf={infOn("pit")}
+            rows={pickRows("pit", pitCands, function (pl) { return pl.subPosition || pl.position || "투수"; })}
+            bad={pitCap && !capOwn(pitCap) ? { id: pitCap.id, name: pitCap.name, sub: "타팀 — 투수 주장 불가" } : null} />
           {pitCap && !capOwn(pitCap) && (<div role="alert" style={{ fontSize: 11.5, color: "var(--vf-warn)", margin: "-2px 0 8px", lineHeight: 1.5 }}>{"⚠ " + pitCap.name + " 은(는) 타팀 카드라 투수 주장을 맡을 수 없어요 — 자팀 투수로 다시 골라 주세요"}</div>)}
           {recHint(capRec && capRec.pit, "투수 주장", "capPitId")}
           {pitCap && (<div style={{ padding: "6px 8px", background: "rgba(206,147,216,0.06)", borderRadius: 6, marginBottom: 8 }}>
