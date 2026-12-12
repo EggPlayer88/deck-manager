@@ -1,4 +1,4 @@
-/* 랭커 도장깨기 3D 하이라이트 — 사이트 판(2026-12-09 06:13 · site/make_site.mjs 가 무대 index.html 에서 만듦). 손으로 고치지 말고 무대를 고친 뒤 다시 만들 것. */
+/* 랭커 도장깨기 3D 하이라이트 — 사이트 판(2026-12-12 09:59 · site/make_site.mjs 가 무대 index.html 에서 만듦). 손으로 고치지 말고 무대를 고친 뒤 다시 만들 것. */
 
 /* 랭커전 3D 하이라이트 시험판 — 무대(경기장 · 관중 · 선수 몸 · 배트 · 공 · 화면 글자 도구)는 이 파일, 장면 대본(선수 배치 · 동작 · 공 · 카메라 · 글자)은 scene_*.mjs.
    ?scene=hr(홈런 · 기본) · k(삼진) · 1b(안타) · 동작 계산은 Mixamo Y Bot 뼈대 · ?body=vroid 면 VRoid 몸 · ?look=anime 면 선수 사진 화풍. renderFrame(t) 하나로 그린다(같은 t = 같은 그림). */
@@ -29,6 +29,7 @@ const DBG = {};
 /* ───────── 기본 도구 ───────── */
 const Q = cfg.Q;
 /* 고화질 판(12-07) — ?gfx=ultra(최고) · high(높음) · mid(보통) · low(낮음) · auto(재생 때 기기에 맞춰 고름). 없으면 지금 그림 그대로(옛 판) */
+const NOLIFE = Q.get('life') === '0';   /* 12-12 생기 끄기(전후 비교 · 문제 때) */
 const GFXQ = Q.get('gfx') || '', HQ = GFXQ ? HQ_M : null; let TIER = HQ ? HQ.TIERS[GFXQ] || HQ.TIERS.high : null;
 let W = +(Q.get('w') || (TIER ? TIER.w : 1920)), H = +(Q.get('h') || (TIER ? TIER.h : 1080)), S = W / 1280;
 /* 성능 점검 스위치(기본은 모두 켜짐 = 지금 그림 그대로): ?off=msaa,bloom,bokeh,shadow,crowd,outline,hud · ?cull=1(화면 밖 선수 안 그림) · ?crowd=0.35(관중 몫) · ?shadow=2048(그림자 지도 크기) */
@@ -293,7 +294,7 @@ class Man {
         this.root.visible = false;   /* 보이지 않는 Y Bot 뼈대는 그리기 목록을 만들 때 훑지도 않음 */
         const noop = () => {}; for (const r of [this.root, b.root]) r.traverse((x) => { if (x.isBone) x.quaternion._onChange(noop); }); } }   /* 뼈는 회전을 사원수로만 씀 → 바꿀 때마다 오일러 각을 다시 세던 것 끔 */
   }
-  pose(n, t, loop = false) { return (this.S[n] ||= new MX.Sampler(CLIP[n], this.root, REST)).sample(t, loop); }
+  pose(n, t, loop = false) { if (this.idleK && n === 'Goalkeeper Idle') t *= this.idleK; return (this.S[n] ||= new MX.Sampler(CLIP[n], this.root, REST)).sample(t, loop); }   /* 12-12: 대기 동작 빠르기 사람마다(idleK) */
   apply(p) { if (FASTM) { for (const [b, v] of p) { b.quaternion.copy(v.q); b.position.copy(v.p); } } else MX.applyPose(this.root, p);   /* 고화질 판: 보이지 않는 Y Bot 뼈대의 행렬은 필요할 때만(getWorldPosition 이 그때 셈) */
     if (this.sync && !(FX.skip && this.culled)) { this.sync(); this.synced = true; } else if (this.sync) this.synced = false; }   /* 화면 밖(지난 장면에서 숨김)이면 VRM 옮기기를 건너뜀 */
   place(x, y, z, yaw) { this.wrap.position.set(x, y, z); this.wrap.rotation.set(0, yaw, 0); if (FASTM) { this.wrap.updateMatrix(); this.wrap.matrixWorld.copy(this.wrap.matrix); this.wrap.matrixWorldNeedsUpdate = false; this.fresh = false; } else this.wrap.updateMatrixWorld(true); }
@@ -430,6 +431,7 @@ function renderFrame(t) { renderer.info.reset(); const _t0 = performance.now(); 
   const fl = SC.flash(tau, s); flash.visible = !!fl; if (fl) { flash.position.copy(fl.p); flash.scale.set(fl.size, fl.size, 1); flash.material.opacity = fl.op; }
   if (FX.cull) cullMen(); if (FX.olod) lodMen(); if (FX.blob) blobMen();
   if (FASTM) for (const m of SC.all) if (m.wrap.visible && m.sync && !m.fresh) { m.sync(); m.synced = true; }   /* 동작을 옮긴 뒤 자리를 또 옮긴 선수만 다시 */
+  if (SC.life && !NOLIFE && VB) SC.life(tau, camera.position, !!TIER && TIER.key === 'low');   /* 12-12 생기: 시선 · 숨쉬기 · 머리카락(VRoid 몸일 때만 · ?life=0 이면 끔) */
   if (HQ) { HQ.updateMen(SC.all, camera, TIER, renderer.shadowMap.enabled ? (s._sb ||= HQ.shadowBox(s.sh[0], s.sh[1], s._kd || KEYDIR)) : null); if (FLARES) FLARES.update(camera, TIER.flare);
     DOF.enabled = !!s.dof && !co && TIER.dof > 0; if (DOF.enabled) DOF.focus = camera.position.distanceTo(SC.focus(s, tau)); }
   else { bokeh.enabled = !!s.dof && !co && !OFF.has('bokeh'); if (s.dof) bokeh.uniforms.focus.value = camera.position.distanceTo(SC.focus(s, tau)); }

@@ -1,10 +1,11 @@
-/* 랭커 도장깨기 3D 하이라이트 — 사이트 판(2026-12-09 17:33 · site/make_site.mjs 가 무대 scene_auto.mjs 에서 만듦). 손으로 고치지 말고 무대를 고친 뒤 다시 만들 것. */
+/* 랭커 도장깨기 3D 하이라이트 — 사이트 판(2026-12-12 09:59 · site/make_site.mjs 가 무대 scene_auto.mjs 에서 만듦). 손으로 고치지 말고 무대를 고친 뒤 다시 만들 것. */
 /* 랭커전 3D — 자동 장면: 엔진 경기(api.public_view) 한 판 + 타석 번호 → play_plan.mjs 대본대로 선수 · 공 · 카메라 · 화면 글자.
    ?scene=auto&g=<경기 json(game · me · opp)>&n=<plays 순번>. 같은 (씨앗, n) = 같은 그림. 손 대본 장면(scene_hr · k · 1b · 2b · go · dp · fo · bb)의 동작 · 카메라 틀을 일반화.
    τ(tau) = 경기 시간(초) · 투구 놓는 때 1.2초. 결과(점수 · 주자 · 아웃)는 엔진 그대로, 공 길 · 몸 움직임은 대본(물리로 셈). */
 import { planPlay, RIG, TEAM_COL, POS_KO, atPts, short, BASE_XZ, BAG1, basesText, DIVE } from './play_plan.mjs';
 import { hash32 } from './field_geom.mjs';
 import { kitOf } from './club_kits.mjs';
+import * as LIFE from './life.mjs';
 
 /* 사이트 모듈(12-08): prepare(경기, n, 사진 · 아이콘) → { PLAN, CLIPS, STAGE, setup, glyphs } — 창을 열 때마다 새로 만든다(한 페이지에서 여러 번).
    무대 index.html(?scene=auto&g=…&n=…)은 맨 아래 '무대 페이지' 부분이 주소로 경기를 읽어 같은 prepare 를 부른다(사이트 판은 그 부분을 뺌 — site/make_site.mjs).
@@ -56,6 +57,7 @@ async function setup(C) {
   const RUN = P.runners.map((r, i) => ({ r, ph: 0.4 + i * 0.9, p: mk(KO, r.card, { helmet: true, flapSide: r.from === 2 ? -1 : 1 }, true) }));
   const UM = P.umps.map((u, i) => ({ u, p: mk(KIT.UMP, 'ump' + i, i === 0 ? { mask: true } : {}, false) }));
   const MEN_ALL = [P_BAT, ...FPOS.map((q) => F[q].p), P_PIT, ...RUN.map((x) => x.p), ...UM.map((x) => x.p)];
+  MEN_ALL.forEach((m, i) => { m.idleK = 0.88 + 0.24 * ((i * 0.618034 + 0.31) % 1); });   /* 12-12 생기: 대기 동작 빠르기를 사람마다 조금씩(무대 Man.pose 가 'Goalkeeper Idle' 시각에 곱함) */
   const MEN = { P_BAT, P_PIT, P_CAT: F.C.p, P_UMP: UM[0] && UM[0].p }; for (const q of FPOS) MEN['F_' + q] = F[q].p; RUN.forEach((x, i) => (MEN['R' + (i + 1)] = x.p));
   const heroMan = () => (P.heroCard === P.bat.card ? P_BAT : P.heroCard === P.pit.card ? P_PIT : (Object.values(F).find((f) => f.d.card === P.heroCard) || F.P).p);
 
@@ -312,6 +314,26 @@ async function setup(C) {
   function update(tau) { posePitcher(tau); if (!REL_P) return; poseBatter(tau); poseCatcher(tau); poseUmps(tau); for (const x of RUN) poseRunner(x, tau); for (const q of FPOS) if (q !== 'C') poseFielder(F[q], tau); }
   const bat = (tau) => batAt(tau, true);
 
+  /* ───────── 생기(12-12): 시선 · 숨쉬기 · 머리카락 — 그리기 바로 전에 무대(renderFrame)가 부름(init 의 update 들과 섞이지 않게 따로) ─────────
+     목표: 공을 놓기 전엔 투수 → 포수 미트 · 타자 · 포수 · 심판 · 주자 → 투수 손 · 수비수 → 홈. 놓은 뒤엔 모두 공(0.05초 늦게 — 사람 눈이 따라가는 맛).
+     타자는 휘두르는 동안 동작이 고개를 잡고(무게 작게), 친 뒤 달리면 앞을 봄 · 주자는 달리는 동안 앞 · 던지는 수비수는 받는 쪽.
+     경기 끝(반응 시작 0.5초 뒤)부터는 환호 · 아쉬움 동작이 고개를 잡게 무게를 줄임 */
+  const HOME_LK = V(0, 0.95, 0.3), MITT_LK = V(...RIG.MITT);
+  function life(tau, camPos, low) {
+    const rel = !!REL_P && tau >= RIG.T_REL, bl = rel ? ballPos(Math.max(RIG.T_REL, tau - 0.05)) : null;
+    const tEnd = P.react && P.react.T0 != null ? P.react.T0 : 99, wEnd = 1 - 0.65 * smooth((tau - tEnd - 0.5) / 0.8), hairD = low ? 14 : 30;
+    const go = (m, name, look, w) => { if (!m || !m.wrap.visible || m.synced === false) return; for (const th of THR) if (manOf(th.from) === m && tau > th.t0 - 0.7 && tau < th.t0 + 0.25 && RECV[th.to]) { look = RECV[th.to]; w = Math.min(w, 0.6); }
+      LIFE.post(m, { tau, name, look, w: w * wEnd, hair: !!camPos && m.wrap.position.distanceTo(camPos) < hairD }); };
+    const rp = REL_P || HOME_LK, tHit = T.HIT || T.CATCH || T.PLATE || 99, sw0 = T.SW0 != null ? T.SW0 : 99;
+    const wBat = !rel ? 0.8 : tau < sw0 ? 0.9 : tau < tHit + 0.25 ? 0.35 : K === 'hr' ? 0.8 * (1 - smooth((tau - (T.LAND || tHit + 3) - 0.3) / 0.6)) : 0.45 * (1 - smooth((tau - tHit - 0.9) / 0.5));
+    go(P_PIT, 'PIT', rel ? bl : POCKET || MITT_LK, 0.85);
+    go(P_BAT, 'BAT', rel ? bl : rp, wBat);
+    go(F.C.p, 'C', rel ? bl : rp, 0.85);
+    UM.forEach(({ p }, i) => go(p, 'U' + i, rel ? bl : rp, 0.8));
+    RUN.forEach((x, i) => go(x.p, 'R' + i, rel ? bl : rp, tau < x.r.t0 ? 0.8 : 0.2));
+    for (const q of FPOS) if (q !== 'C') go(F[q].p, 'F_' + q, rel ? bl : HOME_LK, 0.85);
+  }
+
   /* ───────── 카메라 — 대본의 장면 목록(종류 · 시각) → 자리 ───────── */
   const BALL = () => ballPos(curTau);
   let curTau = 0;
@@ -461,7 +483,7 @@ async function setup(C) {
   }
   const info = () => ({ auto: { n: P.n, kind: K, ev: P.ev, type: P.type, pos: P.pos, phi: P.phi, D: P.D, T: Object.fromEntries(Object.entries(T).map(([k, v]) => [k, +(+v).toFixed(3)])), TOTAL, margin: P.margin, catchInfo: P.catchInfo, throws: P.throws.map((t) => [t.from, t.to, t.t0, t.t1]), notes: P.notes, shots: P.shots.map((s) => s.type), dy0: +DY0.toFixed(3), text: P.text.big } });
   const GLYPHS = [P.ifnot ? P.ifnot.skill + P.ifnot.text + P.ifnot.who + '만약 없었다면 실제 이 스킬만 빼고 다시 계산하면 의 스킬 이가' : '', TX.runSub || '', TX.catSub || '', TX.title, TX.big, TX.sub, TX.cap, TX.batSub, TX.pitSub, TX.li, TX.wpLabel, TX.gameEnd, P.text.board.join(' '), P.text.sit, P.bat.name, P.pit.name, P.clubs.join(''), P.cut ? P.cut.skill + P.cut.why + P.cut.eff + P.cut.name : '', (P.chips || []).map((c) => c.skill).join(''), '자동 장면 시험 실제 엔진 경기 같은 씨앗 그림 타석 손으로 짠 대본 없이 결과로 생성 승리 확률 발동 상시 느린 화면 타자 투수 경기 종료'].join(' ');
-  return { men: MEN, all: MEN_ALL, TOTAL, SHOTS: SH, IMGS, GLYPHS, init, update, bat, crowd, fw, boardKey, drawBoard, cam, ball, ballAt: ballPos, trail, swing, flash, focus, lines, hud, info };
+  return { men: MEN, all: MEN_ALL, TOTAL, SHOTS: SH, IMGS, GLYPHS, init, update, life, bat, crowd, fw, boardKey, drawBoard, cam, ball, ballAt: ballPos, trail, swing, flash, focus, lines, hud, info };
 }
 return { PLAN, CLIPS, STAGE, setup };
 }
