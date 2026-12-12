@@ -2953,10 +2953,9 @@ function lvTip(kind, pl, cat, pct) {
 }
 /* 스킬 등급(국가대표 · 메이저 · 마이너 · 루키 · 아마추어) — 📋 스킬점수표 아이콘 테두리와 같은 표(skill-icons.js) · 같은 색.
    이름 끝 괄호(좌타 · 234249 · 타순X 등)는 빼고 찾는다(iconOf 와 같음). 표에 없는 스킬은 null — 칩 띠는 중립색 */
-var SK_GRADE_SHORT = ["국", "메", "마", "루", "아"];
 function skGradeOf(cat, name) {
   var a = SK_ICONS[(cat === "타자" ? "타" : "투") + "|" + String(name || "").replace(/\(.*?\)$/, "").replace(/\s+/g, "")];
-  return a && SK_GRADES[a[1]] ? { i: a[1], name: SK_GRADES[a[1]][0], short: SK_GRADE_SHORT[a[1]], color: "var(--gr" + a[1] + ")" } : null;
+  return a && SK_GRADES[a[1]] ? { i: a[1], name: SK_GRADES[a[1]][0], color: "var(--gr" + a[1] + ")" } : null;
 }
 /* 스킬 레벨 상자 색 — 예전 그대로(10 분홍 · 9 보라 · 8 금 · 7 빨강 · 6 하늘 · 5 초록) */
 var SK_LV_COLOR = {10:"#FF4081",9:"#E040FB",8:"#FFD700",7:"#FF6B6B",6:"#4FC3F7",5:"#81C784"};
@@ -3001,7 +3000,7 @@ function LvLegend(p) {
           return (<span key={k[0]} style={{ color: t.color, fontWeight: top ? 700 : 600, background: top ? "var(--lv1-bg)" : "transparent", borderRadius: 4, padding: top ? "0 4px" : 0 }}>{k[1]}</span>); })}
       </span>
       <span style={{ display: "inline-flex", alignItems: "center", gap: 9, whiteSpace: "nowrap" }}>
-        {names.map(function (n, i) { return (<span key={n} title={n + " 스킬"} style={{ display: "inline-flex", alignItems: "center", gap: 3 }}><i style={{ display: "inline-block", width: 3, height: 12, borderRadius: 1, background: "var(--gr" + i + ")" }} />{SK_GRADE_SHORT[i]}</span>); })}
+        {names.map(function (n, i) { return (<span key={n} title={n + " 스킬 — 스킬 칩 왼쪽 띠 색"} style={{ display: "inline-flex", alignItems: "center", gap: 4 }}><i style={{ display: "inline-block", width: 3, height: 12, borderRadius: 1, background: "var(--gr" + i + ")" }} />{n}</span>); })}
       </span>
       <button type="button" onClick={function () { setOpen(!open); }} aria-expanded={open}
         style={{ marginLeft: "auto", padding: "3px 9px", fontSize: 12, lineHeight: "18px", borderRadius: 5, border: "1px solid var(--chip-bd)", background: open ? "var(--chip-bg)" : "transparent", color: "var(--t2)", cursor: "pointer", whiteSpace: "nowrap" }}>{open ? "닫기 ✕" : "ⓘ 기준"}</button>
@@ -3010,7 +3009,7 @@ function LvLegend(p) {
       <div>{"수준 = 같은 카드 종류 · 보직(타자는 손 · 포수도 따로)에서 나올 수 있는 훈련 · 특훈 · 스킬 결과 가운데 위치예요. 상위 %가 작을수록 잘 나온 거예요."}</div>
       <div>{"전체 유저 순위나 선수 종합 순위가 아니에요. 데이터센터 '라인업 분석'과 같은 기준이에요."}</div>
       <div>{"스킬은 팀 버프를 포함하고, 1옵션이 고정된 카드(임팩트 · 올스타)는 2 · 3옵션으로 견줘요. 특훈은 기본값보다 낮으면 맨 아래로 쳐요. 0.1%는 가장 작은 표시값이라 실제로는 더 좋을 수 있어요."}</div>
-      <div>{"스킬 칩 — 숫자 상자 색은 레벨, 왼쪽 띠와 오른쪽 글자는 등급(국 국가대표 · 메 메이저 · 마 마이너 · 루 루키 · 아 아마추어)이에요."}</div>
+      <div>{"스킬 칩 — 숫자 상자 색은 레벨, 왼쪽 띠 색은 등급(국가대표 빨강 · 메이저 보라 · 마이너 파랑 · 루키 초록 · 아마추어 회색 — 📋 스킬점수표와 같은 색)이에요. 마우스를 올리면 등급 이름이 보여요."}</div>
     </div>)}
   </div>);
 }
@@ -3394,14 +3393,16 @@ var LINEUP_GAP_MOB = 4;
 /* 능력치 칸 — 타자는 2열(파 정 / 선 인), 투수는 1열이라 변·구 막대가 넓게 보인다.
    max 는 막대 길이의 기준. 라인업에서 가장 높은 값을 주면 선수 사이 차이가 또렷해진다.
    mini 는 좁은 화면용 — 막대 없이 숫자만 */
+/* 폰(mini) 능력치 줄은 한 줄 152px 이면 들어가게 좁혔다(12-11 — 전에는 184px 이 있어야 해서 360 · 375px 폰에서도 끝 값이 밀렸다).
+   그보다 좁은 정보 칸(320 ~ 340px 폰)에서는 두 줄(파 · 정 / 선 · 인) — .luinfo 컨테이너 쿼리 */
 function StatBox(p){
   var cols = p.cols || 1;
-  return (<div style={{display:"grid",gridTemplateColumns:"repeat("+cols+",minmax(0,1fr))",columnGap:p.mini?8:10,rowGap:p.mini?1:3}}>
+  return (<div className={p.mini ? "stbx-mini" : undefined} style={{display:"grid",gridTemplateColumns:"repeat("+cols+",minmax(0,1fr))",columnGap:p.mini?4:10,rowGap:p.mini?1:3}}>
     {p.items.map(function(it){return(
-      <div key={it[0]} style={{display:"flex",alignItems:"center",gap:4,minWidth:0}}>
-        <span style={{width:p.mini?12:13,flexShrink:0,fontSize:p.mini?11:13,fontWeight:700,color:it[2]}}>{it[0]}</span>
+      <div key={it[0]} style={{display:"flex",alignItems:"center",gap:p.mini?2:4,minWidth:0}}>
+        <span style={{width:p.mini?11:13,flexShrink:0,fontSize:p.mini?11:13,fontWeight:700,color:it[2]}}>{it[0]}</span>
         {!p.mini && (<Bar value={it[1]} color={it[2]} h={p.barH||6} max={p.max} w={p.barW||30} />)}
-        <span style={{width:p.mini?24:28,flexShrink:0,fontSize:p.mini?12:14,color:"var(--t2)",fontFamily:"var(--m)",textAlign:"right"}}>{it[1]}</span>
+        <span style={{width:p.mini?22:28,flexShrink:0,fontSize:p.mini?12:14,color:"var(--t2)",fontFamily:"var(--m)",textAlign:"right"}}>{it[1]}</span>
       </div>);})}
   </div>);
 }
@@ -3582,10 +3583,11 @@ function PotVal(p){
   </span>);
 }
 
-/* 스킬 칩 — 라인업(PC) · 내 선수. C안 모양: 중립 바탕 · 테두리 + 등급 띠(왼쪽 3px) + 레벨 상자(예전 색) + 밝은 이름 + 등급 약자(국 · 메 · 마 · 루 · 아).
+/* 스킬 칩 — 라인업(PC) · 내 선수. C안 모양: 중립 바탕 · 테두리 + 등급 띠(왼쪽 3px) + 레벨 상자(예전 색) + 밝은 이름.
+   한 글자 등급(국 · 메 · 마 · 루 · 아)은 12-11 사용자 '없어 보여' 로 뺐다 — 등급은 띠 색과 마우스 올림 풀이로.
    p.cat(타자 · 선발 · 중계 · 마무리)을 주면 등급을 찾는다 — 📋 스킬점수표와 같은 표 · 같은 색 (2026-12-10 고객센터 459150d3).
    누르면 예전처럼 줄 편집이 열리고(단추 아님), 마우스를 올리면 전체 이름 · 등급 · 경고 풀이.
-   스킬 칸이 좁으면(110px 이하 — 태블릿 세로 등) 등급 약자를 숨기고 여백 · 글자를 줄여 이름 자리를 남긴다(.skcol 컨테이너 쿼리 — 지금 사이트처럼 두 글자는 보임, 띠는 그대로) */
+   스킬 칸이 좁으면(110px 이하 — 태블릿 세로 등) 여백 · 글자를 줄여 이름 자리를 남긴다(.skcol 컨테이너 쿼리 — 띠는 그대로) */
 function SkBadge(p){
   var c = SK_LV_COLOR[p.lv] || "#aaa";
   var g = p.cat ? skGradeOf(p.cat, p.name) : null;
@@ -3595,7 +3597,6 @@ function SkBadge(p){
     <span className="skc-n" style={{ flex: 1, minWidth: 0, color: "var(--chip-tx)", fontWeight: 500, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.name}</span>
     {p.warn && (<span style={{ color: "#FFA726", fontSize: 11, flexShrink: 0 }}>{"⚠"}</span>)}
     {p.note && (<span style={{ color: "#EF5350", fontSize: 11, flexShrink: 0 }}>{"⚠"}</span>)}
-    {g && (<span className="skc-g" style={{ color: "var(--chip-sub)", fontSize: 11, fontWeight: 600, flexShrink: 0 }}>{g.short}</span>)}
   </div>);
 }
 
@@ -3674,7 +3675,7 @@ function PlayerSelector(p) {
 
   return (
     <div onClick={onClose} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", zIndex: 200, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
-      <div onClick={function(e) { e.stopPropagation(); }} style={{ background: "var(--card)", borderRadius: 14, border: "1px solid var(--bd)", maxWidth: 440, width: "100%", maxHeight: "85vh", overflow: "hidden", boxShadow: "0 20px 60px rgba(0,0,0,0.6)" }}>
+      <div onClick={function(e) { e.stopPropagation(); }} style={{ background: "var(--pop)", borderRadius: 14, border: "1px solid var(--bd)", maxWidth: 440, width: "100%", maxHeight: "85vh", overflow: "hidden", boxShadow: "0 20px 60px rgba(0,0,0,0.6)" }}>
         <div style={{ padding: "14px 18px 10px", borderBottom: "1px solid var(--bd)" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
             <div>
@@ -7963,7 +7964,7 @@ function LineupPage(p) {
             {idx < 8 && (<span className="lu-arrow" title={"타순 바꾸기"} onClick={function(e) { e.stopPropagation(); swapOrder(idx, idx+1); }} style={{ fontSize: 12, cursor: "pointer", color: "var(--td)", lineHeight: 1 }}>{"▼"}</span>)}
           </div>
           <PlayerCard player={(function(){ var ph=getPhotos(pl.name,pl.team); var url=pickedPhoto(pl)||(ph&&ph.length>0?ph[0]:''); return url!==pl.photoUrl?Object.assign({},pl,{photoUrl:url}):pl; })()} size={mob?"sm":"md"} showPhoto={true} />
-          <div style={{ minWidth: 0 }}>
+          <div className="luinfo" style={{ minWidth: 0 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap" }}><Badge type={pl.cardType} /><span style={{ fontWeight: 700, color: "var(--t1)", fontSize: 16, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{pl.name}</span><PotmBadge pl={pl} sdState={sdState} size="sm" /></div>
             <div style={{ fontSize: 14, color: "var(--td)", marginTop: 2 }}>{pl.hand + "타·" + (pl.enhance || "") + (pl.cardType==="임팩트" && pl.impactType ? " · "+pl.impactType : pl.year ? " · "+pl.year : "")}</div>
             {/* 좁은 화면에서는 이름 아래로 접어 넣는다 — 능력치 · 스킬(네 글자) · 훈련/특훈 · 스킬점수/잠재 */}
@@ -8135,7 +8136,7 @@ function LineupPage(p) {
         <div {...rowDrag} onClick={function() { setSelId(isSel ? null : pl.id); }} className="sk-anim" style={{ display: "grid", gridTemplateColumns: mob ? LINEUP_COLS_MOB : skSplit ? LINEUP_COLS_SPLIT : LINEUP_COLS, alignItems: "center", gap: mob ? LINEUP_GAP_MOB : LINEUP_GAP, padding: "8px 10px", background: rowOver ? "rgba(255,213,79,0.12)" : isSel ? "var(--ta)" : (idx % 2 === 0 ? "var(--re)" : "transparent"), borderBottom: "1px solid var(--bd)", cursor: spRow ? "grab" : "pointer", borderLeft: rowOver ? "3px solid var(--acc)" : isSel ? "3px solid var(--acp)" : "3px solid transparent", opacity: rowFrom ? 0.4 : 1, transition: "grid-template-columns " + (0.45 * SPLIT_SLOW) + "s " + SPLIT_EASE }}>
           {pitNo(slot, idx, true)}
           <PlayerCard player={(function(){ var ph=getPhotos(pl.name,pl.team); var url=pickedPhoto(pl)||(ph&&ph.length>0?ph[0]:''); return url!==pl.photoUrl?Object.assign({},pl,{photoUrl:url}):pl; })()} size={mob?"sm":"md"} showPhoto={true} />
-          <div style={{ minWidth: 0 }}>
+          <div className="luinfo" style={{ minWidth: 0 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap" }}><Badge type={pl.cardType} /><span style={{ fontWeight: 700, color: "var(--t1)", fontSize: 16 }}>{pl.name}</span><PotmBadge pl={pl} sdState={sdState} size="sm" /></div>
             <div style={{ fontSize: 14, color: "var(--td)", marginTop: 2 }}>{pl.hand + "투·" + (pl.enhance || "") + (pl.cardType==="임팩트" && pl.impactType ? " · "+pl.impactType : pl.year ? " · "+pl.year : "")}</div>
             {mob && (<div style={{ marginTop: 3, display: "flex", flexDirection: "column", gap: 2 }}>
@@ -8444,8 +8445,9 @@ function LineupPage(p) {
         </div>
       </div>
 
-      {/* Set Deck Toggle Arrow */}
-      <button onClick={function() { setSdOpen(!sdOpen); }} style={{
+      {/* Set Deck Toggle Arrow — 화면 폭 899px 이하(폰 · 태블릿 세로)에서는 20 × 64px 로 줄여 오른쪽 여백(23px) 안에만 둔다(.sd-tab).
+          12-12 사용자: 34px 탭이 라인업 점수 · 스킬 칩을 11px 가렸다. 900px 이상은 여백이 37px 이상이라 그대로 */}
+      <button className="sd-tab" aria-label={sdOpen ? "세트덱 닫기" : "세트덱 열기"} title={sdOpen ? "세트덱 닫기" : "세트덱 열기"} onClick={function() { setSdOpen(!sdOpen); }} style={{
         position: "fixed", right: sdOpen ? (mob ? 260 : 300) : 0, top: "50%", transform: "translateY(-50%)",
         width: 34, height: 84, borderRadius: "10px 0 0 10px", zIndex: 191,
         background: "linear-gradient(180deg,rgba(255,213,79,0.15),rgba(255,143,0,0.1))",
@@ -12636,7 +12638,7 @@ function MyPlayersPage(p) {
         };
         return (
         <div onClick={function() { setImpPrev(null); }} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.75)", zIndex: 300, display: "flex", alignItems: "center", justifyContent: "center", padding: 12 }}>
-          <div onClick={function(e) { e.stopPropagation(); }} style={{ background: "var(--card)", border: "1px solid var(--bd)", borderRadius: 12, width: "100%", maxWidth: 620, maxHeight: "88vh", display: "flex", flexDirection: "column", overflow: "hidden" }}>
+          <div onClick={function(e) { e.stopPropagation(); }} style={{ background: "var(--pop)", border: "1px solid var(--bd)", borderRadius: 12, width: "100%", maxWidth: 620, maxHeight: "88vh", display: "flex", flexDirection: "column", overflow: "hidden" }}>
             <div style={{ padding: "12px 16px", borderBottom: "1px solid var(--bd)" }}>
               <div style={{ fontSize: 16, fontWeight: 900, color: "var(--t1)", fontFamily: "var(--h)" }}>{"관리기 시트 가져오기"}</div>
               <div style={{ fontSize: 12, color: "var(--td)", marginTop: 3 }}>{"확인하고 「가져오기」를 눌러야 반영됩니다"}</div>
@@ -12762,7 +12764,7 @@ function MyPlayersPage(p) {
         };
         return (
           <div onClick={function(){setAddOpen(false);}} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", zIndex: 200, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
-            <div onClick={function(e){e.stopPropagation();}} style={{ background: "var(--card)", borderRadius: 14, border: "1px solid var(--bd)", maxWidth: 520, width: "100%", maxHeight: "86vh", overflow: "hidden", display: "flex", flexDirection: "column", boxShadow: "0 20px 60px rgba(0,0,0,0.6)" }}>
+            <div onClick={function(e){e.stopPropagation();}} style={{ background: "var(--pop)", borderRadius: 14, border: "1px solid var(--bd)", maxWidth: 520, width: "100%", maxHeight: "86vh", overflow: "hidden", display: "flex", flexDirection: "column", boxShadow: "0 20px 60px rgba(0,0,0,0.6)" }}>
               <div style={{ padding: "14px 18px 10px", borderBottom: "1px solid var(--bd)" }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
                   <div>
@@ -12865,7 +12867,7 @@ function MyPlayersPage(p) {
       {/* 직접 등록 — 도감에 없는 카드를 유저가 만든다. 계정에만 저장되고 계산은 도감 카드와 같다 */}
       {cdOpen && cdForm && (
         <div onClick={function(){ setCdOpen(false); }} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", zIndex: 210, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
-          <div onClick={function(e){ e.stopPropagation(); }} style={{ background: "var(--card)", borderRadius: 14, border: "1px solid var(--bd)", maxWidth: 560, width: "100%", maxHeight: "88vh", overflow: "auto" }}>
+          <div onClick={function(e){ e.stopPropagation(); }} style={{ background: "var(--pop)", borderRadius: 14, border: "1px solid var(--bd)", maxWidth: 560, width: "100%", maxHeight: "88vh", overflow: "auto" }}>
             <div style={{ padding: "14px 18px 10px", borderBottom: "1px solid var(--bd)", display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
               <div>
                 <div style={{ fontSize: 16, fontWeight: 800, color: "var(--t1)", fontFamily: "var(--h)" }}>{"직접 등록"}</div>
@@ -16084,8 +16086,8 @@ export default function App(){
 
   var CSS=(<style>{"\
     @import url('https://fonts.googleapis.com/css2?family=Oswald:wght@400;500;600;700&family=Noto+Sans+KR:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700;800&display=swap');\
-    :root{--acc-ink:#1a1300;--vf-warn:#FFB74D;--vf-ok:#81C784;--vf-err:#FF8A80;--vf-red:#E57373;--vf-info:#4FC3F7;--vf-gold:#FFD54F;--bg:#0d1117;--side:#0a0e14;--card:rgba(22,27,38,0.8);--inner:rgba(255,255,255,0.03);--bd:rgba(255,255,255,0.06);--re:rgba(255,255,255,0.015);--bar:rgba(255,255,255,0.06);--ta:rgba(255,213,79,0.06);--t1:#e6edf3;--t2:#8b949e;--td:rgba(255,255,255,0.35);--acc:#FFD54F;--acp:#CE93D8;--lv1:#F2C46B;--lv1-bg:rgba(242,196,107,0.15);--lv5:#E5C07B;--lv20:#8EC5A4;--lv50:#8AB4F8;--lv-low:#8B95A5;--chip-bg:#202734;--chip-bd:#3B4658;--chip-tx:#EDF2F7;--chip-sub:#A8B3C4;--gr0:#ff5a52;--gr1:#c77dff;--gr2:#4fa8ff;--gr3:#7ccf4a;--gr4:#9aa0a6;--h:'Oswald',sans-serif;--m:'JetBrains Mono',monospace;}\
-    .light{--acc-ink:#ffffff;--vf-warn:#b45309;--vf-ok:#2e7d32;--vf-err:#c62828;--vf-red:#c62828;--vf-info:#0277bd;--vf-gold:#b45309;--bg:#f8fafc;--side:#eef2f7;--card:rgba(255,255,255,0.98);--inner:rgba(0,0,0,0.025);--bd:rgba(0,0,0,0.10);--re:rgba(0,0,0,0.02);--bar:rgba(0,0,0,0.07);--ta:rgba(180,83,9,0.08);--t1:#1e293b;--t2:#475569;--td:rgba(0,0,0,0.45);--acc:#b45309;--acp:#7c3aed;--lv1:#7A5410;--lv1-bg:rgba(128,91,19,0.11);--lv5:#805B13;--lv20:#226B45;--lv50:#245FB5;--lv-low:#596579;--chip-bg:#F1F4F8;--chip-bd:#CDD5E0;--chip-tx:#182230;--chip-sub:#526175;--gr0:#d93025;--gr1:#7c3aed;--gr2:#1a73e8;--gr3:#2f8a2f;--gr4:#6b7280;}\
+    :root{--acc-ink:#1a1300;--vf-warn:#FFB74D;--vf-ok:#81C784;--vf-err:#FF8A80;--vf-red:#E57373;--vf-info:#4FC3F7;--vf-gold:#FFD54F;--bg:#0d1117;--side:#0a0e14;--card:rgba(22,27,38,0.8);--inner:rgba(255,255,255,0.03);--bd:rgba(255,255,255,0.06);--re:rgba(255,255,255,0.015);--bar:rgba(255,255,255,0.06);--ta:rgba(255,213,79,0.06);--t1:#e6edf3;--t2:#8b949e;--td:rgba(255,255,255,0.35);--acc:#FFD54F;--acp:#CE93D8;--lv1:#F2C46B;--lv1-bg:rgba(242,196,107,0.15);--lv5:#E5C07B;--lv20:#8EC5A4;--lv50:#8AB4F8;--lv-low:#8B95A5;--pop:#141923;--chip-bg:#202734;--chip-bd:#3B4658;--chip-tx:#EDF2F7;--chip-sub:#A8B3C4;--gr0:#ff5a52;--gr1:#c77dff;--gr2:#4fa8ff;--gr3:#7ccf4a;--gr4:#9aa0a6;--h:'Oswald',sans-serif;--m:'JetBrains Mono',monospace;}\
+    .light{--acc-ink:#ffffff;--vf-warn:#b45309;--vf-ok:#2e7d32;--vf-err:#c62828;--vf-red:#c62828;--vf-info:#0277bd;--vf-gold:#b45309;--bg:#f8fafc;--side:#eef2f7;--card:rgba(255,255,255,0.98);--inner:rgba(0,0,0,0.025);--bd:rgba(0,0,0,0.10);--re:rgba(0,0,0,0.02);--bar:rgba(0,0,0,0.07);--ta:rgba(180,83,9,0.08);--t1:#1e293b;--t2:#475569;--td:rgba(0,0,0,0.45);--acc:#b45309;--acp:#7c3aed;--lv1:#7A5410;--lv1-bg:rgba(128,91,19,0.11);--lv5:#805B13;--lv20:#226B45;--lv50:#245FB5;--lv-low:#596579;--pop:#ffffff;--chip-bg:#F1F4F8;--chip-bd:#CDD5E0;--chip-tx:#182230;--chip-sub:#526175;--gr0:#d93025;--gr1:#7c3aed;--gr2:#1a73e8;--gr3:#2f8a2f;--gr4:#6b7280;}\
     *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;}html{-webkit-text-size-adjust:100%;}body{margin:0;font-family:'Noto Sans KR',sans-serif;background:var(--bg);overflow-x:hidden;-webkit-font-smoothing:antialiased;}\
     ::-webkit-scrollbar{width:4px;height:4px;}::-webkit-scrollbar-track{background:transparent;}::-webkit-scrollbar-thumb{background:rgba(255,255,255,0.08);border-radius:2px;}\
     .light ::-webkit-scrollbar-thumb{background:rgba(0,0,0,0.15);}\
@@ -16097,7 +16099,9 @@ export default function App(){
     .dm-drag{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;}.dm-drag img{-webkit-user-drag:none;pointer-events:none;}\
     @media (max-width:389px){.sk-cnt-b{display:none;}}\
     @supports (font-size:1cqi){.gs-fit-box{container-type:inline-size;}.gs-fit{font-size:clamp(16px,35cqi,28px)!important;}}\
-    .skcol{container-type:inline-size;}@container (max-width:110px){.skc-g{display:none;}.skc{padding:0 3px!important;gap:3px!important;}.skc-lv{min-width:13px!important;padding:0 1px!important;font-size:10px!important;}.skc-n{font-size:11px!important;}}\
+    .luinfo{container-type:inline-size;}@container (max-width:151px){.stbx-mini{grid-template-columns:repeat(2,minmax(0,1fr))!important;}}\
+    @media (max-width:899px){.sd-tab{width:20px!important;height:64px!important;font-size:12px!important;border-radius:8px 0 0 8px!important;background:linear-gradient(180deg,rgba(255,213,79,0.26),rgba(255,143,0,0.18))!important;}}\
+    .skcol{container-type:inline-size;}@container (max-width:110px){.skc{padding:0 3px!important;gap:3px!important;}.skc-lv{min-width:13px!important;padding:0 1px!important;font-size:10px!important;}.skc-n{font-size:11px!important;}}\
     @keyframes bulbGlow{0%,100%{box-shadow:0 0 4px rgba(255,201,60,0.3);}50%{box-shadow:0 0 15px rgba(255,201,60,0.8);}}.bulb-btn:not(:disabled){animation:bulbGlow 2.8s ease-in-out infinite;}@media (prefers-reduced-motion:reduce){.bulb-btn:not(:disabled){animation:none;}}\
     @keyframes skGlow{0%{text-shadow:0 0 0 rgba(255,201,60,0);}35%{text-shadow:0 0 12px rgba(255,201,60,0.95),0 0 2px rgba(255,201,60,0.9);}100%{text-shadow:0 0 0 rgba(255,201,60,0);}}.sk-glow{animation:skGlow 0.9s ease-out both;}.sk-btn-tight .sk-btn-txt{display:none;}.sk-box{display:flex;align-items:center;column-gap:10px;row-gap:5px;width:100%;}.sk-chips{display:flex;flex-direction:column;gap:3px;min-width:0;}@keyframes skFade{from{opacity:0;}to{opacity:1;}}.sk-fadein{animation:skFade 0.35s ease both;}.sk-shine{position:absolute;top:0;bottom:0;left:0;width:60%;background:linear-gradient(90deg,transparent,rgba(255,255,255,0.75),transparent);transform:translateX(-120%);animation:skShine 0.8s ease-out both;}@keyframes skShine{from{transform:translateX(-120%);}to{transform:translateX(260%);}}@media (hover:hover){.sk-bar:hover{filter:brightness(1.12);}}@container (max-width:339px){.sk-box{flex-wrap:wrap;}.sk-chips{flex-direction:row;flex-wrap:wrap;flex-basis:100%;}}.sk-hide{display:none;}@media (max-width:359px){.sk-btn-txt{display:none;}.sk-cnt-n{display:none;}}@media (prefers-reduced-motion:reduce){.sk-anim{transition:none!important;}.sk-glow,.sk-fadein{animation:none!important;}.sk-shine{display:none;}}\
     select{-webkit-appearance:none;appearance:none;background-image:url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%238b949e' d='M6 8L1 3h10z'/%3E%3C/svg%3E\");background-repeat:no-repeat;background-position:right 8px center;padding-right:24px;}\

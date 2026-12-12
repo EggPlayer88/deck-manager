@@ -46,10 +46,11 @@ console.log('[3. 스킬 칩 — 누르면 줄 편집(단추 아님) · 등급 ·
   ok('PC · 내 선수 칩은 단추가 아님 → 누르면 예전처럼 줄 편집', !/<button/.test(sk) && !/stopPropagation/.test(sk));
   ok('폰 칩도 단추가 아님', !/<button/.test(mini) && !/stopPropagation/.test(mini));
   ok('칩 마우스 올림 풀이 = 이름 · 등급 · 경고', /title=\{tip\}/.test(sk) && /p\.warn/.test(sk) && /p\.note/.test(sk));
-  ok('등급 띠(왼쪽 3px) · 약자', /borderLeft: "3px solid "/.test(sk) && /g\.short/.test(sk));
+  ok('등급 띠(왼쪽 3px) · 한 글자 등급(국 · 메 · 마 · 루 · 아)은 없음(12-11 사용자)', /borderLeft: "3px solid "/.test(sk) && !/g\.short/.test(sk) && !/SK_GRADE_SHORT/.test(dm));
   ok('레벨 상자 색은 예전 그대로(10 분홍 · 9 보라 · 8 금 · 7 빨강 · 6 하늘 · 5 초록)', /var SK_LV_COLOR = \{10:"#FF4081",9:"#E040FB",8:"#FFD700",7:"#FF6B6B",6:"#4FC3F7",5:"#81C784"\};/.test(dm));
   ok('시안 고르기 스위치(window.__skux)는 남지 않음', !/__skux/.test(dm));
-  ok('칩이 좁으면 등급 약자를 숨김(태블릿 세로에서 이름 자리)', /className="skc-g"/.test(sk) && /\.skcol\{container-type:inline-size;\}@container \(max-width:110px\)\{\.skc-g\{display:none;\}/.test(dm) && (dm.match(/className="skcol"/g) || []).length === 3);
+  ok('스킬 칸이 좁으면 칩을 압축(태블릿 세로에서 이름 자리)', /\.skcol\{container-type:inline-size;\}@container \(max-width:110px\)\{\.skc\{/.test(dm) && (dm.match(/className="skcol"/g) || []).length === 3);
+  ok('폰 능력치 줄 — 한 줄 152px 로 좁힘 · 정보 칸이 더 좁으면 두 줄(320 ~ 340px 폰)', /\.luinfo\{container-type:inline-size;\}@container \(max-width:151px\)\{\.stbx-mini\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\)!important;\}\}/.test(dm) && (dm.match(/className="luinfo"/g) || []).length === 2 && /columnGap:p\.mini\?4:10/.test(dm) && /width:p\.mini\?22:28/.test(dm));
 }
 
 console.log('[4. 색 · 설명]');
@@ -61,8 +62,10 @@ console.log('[4. 색 · 설명]');
   ok('1 % 만 옅은 금 바탕', /background: top \? "var\(--lv1-bg\)"/.test(dm));
   ok('스킬점수 숫자는 중립색(라인업 안 상대 진하기 pctColor 는 없앰)', !/pctColor\(/.test(dm));
   ok('표 위 설명 — 전체 유저 순위가 아님', /전체 유저 순위나 선수 종합 순위가 아니에요/.test(dm));
-  ok('설명서 — 라인업 수준 · 등급 색 항목', /수준\(상위 %\) · 스킬 등급 색/.test(guide));
+  ok('설명서 — 라인업 수준 · 등급 색 항목(한 글자 약자 설명 없음)', /수준\(상위 %\) · 스킬 등급 색/.test(guide) && !/오른쪽 글자는 등급/.test(guide));
   ok('설명서 — 스킬 고르기 초성', /'ㅈㅁㅌㄱ'만 쳐도 정밀타격/.test(guide));
+  ok('세트덱 탭 — 899px 이하에서 20 × 64px(오른쪽 여백 23px 안 · 라인업을 안 가림 · 12-12)', /className="sd-tab"/.test(dm) && /@media \(max-width:899px\)\{\.sd-tab\{width:20px!important;height:64px!important;/.test(dm));
+  ok('창 바탕 불투명(--pop) — 선수 선택 · 도감에서 추가 · 직접 등록 · 시트 가져오기 창에 뒤 목록이 비치지 않게(12-11)', (dm.match(/background: "var\(--pop\)"/g) || []).length === 4 && /:root\{[^}]*--pop:#141923;/.test(dm) && /\.light\{[^}]*--pop:#ffffff;/.test(dm));
 }
 
 console.log('\n통과 ' + pass + ' · 실패 ' + fail);
