@@ -1,4 +1,4 @@
-/* 랭커 도장깨기 3D 하이라이트 — 사이트 판(2026-12-12 09:59 · site/make_site.mjs 가 무대 scene_auto.mjs 에서 만듦). 손으로 고치지 말고 무대를 고친 뒤 다시 만들 것. */
+/* 랭커 도장깨기 3D 하이라이트 — 사이트 판(2026-12-13 02:10 · site/make_site.mjs 가 무대 scene_auto.mjs 에서 만듦). 손으로 고치지 말고 무대를 고친 뒤 다시 만들 것. */
 /* 랭커전 3D — 자동 장면: 엔진 경기(api.public_view) 한 판 + 타석 번호 → play_plan.mjs 대본대로 선수 · 공 · 카메라 · 화면 글자.
    ?scene=auto&g=<경기 json(game · me · opp)>&n=<plays 순번>. 같은 (씨앗, n) = 같은 그림. 손 대본 장면(scene_hr · k · 1b · 2b · go · dp · fo · bb)의 동작 · 카메라 틀을 일반화.
    τ(tau) = 경기 시간(초) · 투구 놓는 때 1.2초. 결과(점수 · 주자 · 아웃)는 엔진 그대로, 공 길 · 몸 움직임은 대본(물리로 셈). */
@@ -62,6 +62,9 @@ async function setup(C) {
   const heroMan = () => (P.heroCard === P.bat.card ? P_BAT : P.heroCard === P.pit.card ? P_PIT : (Object.values(F).find((f) => f.d.card === P.heroCard) || F.P).p);
 
   /* ───────── 공통 움직임 — 뛰다 서기(멈출 거리 sStop 또는 멈출 때 stopAt) ───────── */
+  /* 12-12 생기 2: 길 끝에서 달리던 속도 그대로 한 칸 만에 서던 것(멈추며 넘칠 거리를 잘라냄) → 끝에서 D m 앞부터 지수로 느려져 원래 자리(끝)에 정확히 섬
+     (12-13: 처음 판은 끝을 지나 0.25 ~ 0.35m 밀려 서서 베이스 · 맡은 자리에서 벗어났음 → 고침) */
+  const softEnd = (L, s, D) => { D = Math.min(D, Math.max(L, 1e-3)); return s <= L - D ? s : L - D * Math.exp(-(s - L + D) / D); };
   function runM(u, v, k, sStop, dec = 6, tStop = null) { if (u <= 0) return { s: 0, w: 0, tt: 0 };
     let t1 = C.runTime ? C.runTime(sStop, v, k) : 0; if (tStop != null && tStop < t1) t1 = Math.max(0, tStop);
     if (u <= t1) return { s: distRun(u, v, k), w: 0, tt: 0 };
@@ -70,8 +73,9 @@ async function setup(C) {
   /* a → b 로 뛰어 서기(손 대본 runTo 와 같은 꼴, 끝 자세 고름) */
   function runTo(m, a, b, t0, v, lookP, endE, tau, ph = 0, endT0 = null) { const d = V(b[0] - a[0], 0, b[1] - a[1]), L = d.length(), dir = L > 1e-6 ? d.normalize() : V(0, 0, -1), yaw0 = Math.atan2(-a[0], -a[1]), yawR = Math.atan2(dir.x, dir.z), idle = m.pose('Goalkeeper Idle', tau + ph * 3 + 10, true);
     if (tau < t0 || L < 0.05) { const lk = lookP ? lookP() : null, y = lk && tau > t0 ? yawTo(xz(a), lk) : yaw0; m.place(a[0], 0, a[1], yaw0 + angTo(yaw0, y) * smooth((tau - t0) / 0.5)); m.apply(endT0 != null && tau > endT0 ? MX.blend(idle, endPose(m, endE, tau - endT0, ph), smooth((tau - endT0) / 0.4)) : idle); return; }
-    const r = runM(tau - t0, v, 0.55, Math.max(0, L), 6.5), s = Math.min(L, r.s), pos = inField(V(a[0], 0, a[1]).addScaledVector(dir, s)), lk = lookP ? lookP() : V(0, 0, 0), yawL = yawTo(pos, lk);
-    m.place(pos.x, 0, pos.z, yawR + angTo(yawR, yawL) * r.w); let q = MX.blend(idle, m.pose('run', s / RUN_V, true), smooth((tau - t0) / 0.2));
+    const r = runM(tau - t0, v, 0.55, Math.max(0, L), 6.5), s = softEnd(L, r.s, 0.8), pos = inField(V(a[0], 0, a[1]).addScaledVector(dir, s)), lk = lookP ? lookP() : V(0, 0, 0), yawL = yawTo(pos, lk);
+    const yS = yaw0 + angTo(yaw0, yawR) * smooth((tau - t0) / 0.25);   /* 12-12 생기 2: 출발 때 몸이 한 칸 만에 달릴 쪽으로 홱 돌던 것 → 0.25초에 돌기 */
+    m.place(pos.x, 0, pos.z, yS + angTo(yS, yawL) * r.w); let q = MX.blend(idle, m.pose('run', s / RUN_V, true), smooth((tau - t0) / 0.2));
     if (r.w > 0) { const et = endT0 != null ? Math.max(0, tau - endT0) : r.tt * 0.9 + ph * 0.2; q = MX.blend(q, endE === 'idle' || (endT0 != null && tau < endT0) ? m.pose('Goalkeeper Idle', tau + ph * 3, true) : endPose(m, endE, et, ph), r.w); } m.apply(q); }
 
   /* ───────── 슬라이딩 — 대본 slide = { clip, cA, cT, cE, sEnd, r, tA, tT } ─────────
@@ -116,7 +120,7 @@ async function setup(C) {
     const fromRun = SWC === RIG.SWH.clip, tStart = fromRun ? T.SW0 + RIG.SWH.run : T.SW0 + CLIP[SWC].duration;
     if (tau <= tStart || !RUNP) { P_BAT.place(BX0.x, 0, BX0.z, 0); P_BAT.apply(swingPose(tau)); return; }
     if (B.slide && tau >= B.slide.tA - 0.12) return slideMan(P_BAT, RUNP, B, tau, (t) => distRun(t - tStart, B.v, B.k || 0.45), (s) => P_BAT.pose('run', s / RUN_V, true));
-    const u = tau - tStart, L = pLen(RUNP), r = runM(u, B.v, B.k || 0.45, Math.min(B.sStop || 99, L - 0.05), B.dec || 6, B.stopAt != null ? B.stopAt - tStart : null), s = Math.min(r.s, L - 0.05), pos = pathAt(RUNP, s), dir = pathDir(RUNP, Math.min(s, L - 1.7)), yawR = Math.atan2(dir.x, dir.z);
+    const u = tau - tStart, L = pLen(RUNP), r = runM(u, B.v, B.k || 0.45, Math.min(B.sStop || 99, L - 0.05), B.dec || 6, B.stopAt != null ? B.stopAt - tStart : null), s = softEnd(L - 0.05, r.s, 0.5), pos = pathAt(RUNP, s), dir = pathDir(RUNP, Math.min(s, L - 1.7)), yawR = Math.atan2(dir.x, dir.z);
     const yawH = Math.atan2(-pos.x, -pos.z), w0 = fromRun ? smooth(u / 0.3) : 1; P_BAT.place(pos.x, 0, pos.z, (yawR + angTo(yawR, yawH) * smooth((r.tt - 0.5) / 0.9) * (B.end === 'cheer' ? 1 : 0.6)) * w0);
     let p = fromRun ? MX.blend(shiftHips(P_BAT.pose(bN(SWC), RIG.SWH.run), RUN_SHIFT[0], RUN_SHIFT[1]), P_BAT.pose('run', s / RUN_V, true), w0) : P_BAT.pose('run', s / RUN_V, true);
     if (r.w > 0) p = MX.blend(p, endPose(P_BAT, B.end, r.tt, 0), r.w); P_BAT.apply(p); }
@@ -178,7 +182,7 @@ async function setup(C) {
   function poseRunner(x, tau) { const { r, p, ph } = x, L = pLen(r.path), st = r.wait ? r.wait : r.path[0], yaw0 = Math.atan2(0 - st[0], 18.44 - st[1]), lead = p.pose('Goalkeeper Idle', tau + ph, true);
     if (tau < r.t0) { p.place(st[0], 0, st[1], yaw0); p.apply(lead); return; }
     if (r.slide && tau >= r.slide.tA - 0.12) return slideMan(p, r.path, r, tau, (t) => distRun(t - r.t0, r.v, r.k || 0.55), (s) => (r.jog ? p.pose('jog', s / JOG_V, true) : p.pose('run', s / RUN_V, true)), ph);
-    const u = tau - r.t0; let rm = runM(u, r.v, r.k || 0.55, Math.min(r.sStop ?? L, L - 0.05), r.dec || 6, r.stopAt != null ? r.stopAt - r.t0 : null), s = Math.min(rm.s, L - 0.05);
+    const u = tau - r.t0; let rm = runM(u, r.v, r.k || 0.55, Math.min(r.sStop ?? L, L - 0.05), r.dec || 6, r.stopAt != null ? r.stopAt - r.t0 : null), s = softEnd(L - 0.05, rm.s, 0.5);
     if (r.back != null && tau > r.back) { const ub = tau - r.back; s = Math.max(0, s - Math.min(s, distRun(ub, 4.2))); }
     const pos = pathAt(r.path, s), dir = pathDir(r.path, Math.min(s, L - 1.7)), w = smooth(u / 0.2), back2 = r.back != null && tau > r.back && s > 0.05;
     const yaw = back2 ? Math.atan2(-dir.x, -dir.z) : yaw0 + angTo(yaw0, Math.atan2(dir.x, dir.z)) * w; p.place(pos.x, 0, pos.z, yaw);
@@ -322,12 +326,20 @@ async function setup(C) {
   function life(tau, camPos, low) {
     const rel = !!REL_P && tau >= RIG.T_REL, bl = rel ? ballPos(Math.max(RIG.T_REL, tau - 0.05)) : null;
     const tEnd = P.react && P.react.T0 != null ? P.react.T0 : 99, wEnd = 1 - 0.65 * smooth((tau - tEnd - 0.5) / 0.8), hairD = low ? 14 : 30;
-    const go = (m, name, look, w) => { if (!m || !m.wrap.visible || m.synced === false) return; for (const th of THR) if (manOf(th.from) === m && tau > th.t0 - 0.7 && tau < th.t0 + 0.25 && RECV[th.to]) { look = RECV[th.to]; w = Math.min(w, 0.6); }
-      LIFE.post(m, { tau, name, look, w: w * wEnd, hair: !!camPos && m.wrap.position.distanceTo(camPos) < hairD }); };
+    /* 12-12 2단계: 원래 빠른 순간(투구 · 휘두르기 · 던지기)은 튐 잇기 · 발 고정을 끔(fast) ·
+       공을 받는 순간(포수 포구 · 뜬공 잡기 · 땅볼 줍기 · 송구 받기)은 잇기만 끔(hold — 공은 미리 셈한 글러브 자리로 오므로 글러브를 옮기면 안 됨) */
+    const near = (t, a = 0.45, b = 0.2) => t != null && tau > t - a && tau < t + b;
+    const go = (m, name, look, w, fast = false) => { if (!m || !m.wrap.visible || m.synced === false) return; let hold = false;
+      for (const th of THR) { if (manOf(th.from) === m) { if (tau > th.t0 - 0.7 && tau < th.t0 + 0.25 && RECV[th.to]) { look = RECV[th.to]; w = Math.min(w, 0.6); } if (tau > th.t0 - 0.6 && tau < th.t0 + 0.3) fast = true; }
+        if (manOf(th.to) === m && near(th.t1)) hold = true; }
+      if ((m === PICKER && (near(T.CATCH) || near(T.PICK) || near(T.BOBBLE))) || (m === F.C.p && near(T.CATCH))) hold = true;
+      LIFE.post(m, { tau, name, look, w: w * wEnd, hair: !!camPos && m.wrap.position.distanceTo(camPos) < hairD, inert: !fast && !hold, feet: !fast }); };
     const rp = REL_P || HOME_LK, tHit = T.HIT || T.CATCH || T.PLATE || 99, sw0 = T.SW0 != null ? T.SW0 : 99;
+    /* 타자: 휘두르기(공 맞히기 = 시작 + 약 1.0 ~ 1.17초)부터 방망이를 놓을 때까지(단타 1.42 · 홈런 1.8 · 삼진 2.67 · 볼넷은 던지는 때) */
+    const tDrop = sw0 < 99 ? sw0 + (isK ? RIG.SWK.drop : K === 'hr' ? RIG.SWH.flip : SWI.drop) : null, batFast = (sw0 < 99 && tau > sw0 + 0.7 && tau < tDrop + 0.12) || near(T.TOSS, 0.4, 0.12);
     const wBat = !rel ? 0.8 : tau < sw0 ? 0.9 : tau < tHit + 0.25 ? 0.35 : K === 'hr' ? 0.8 * (1 - smooth((tau - (T.LAND || tHit + 3) - 0.3) / 0.6)) : 0.45 * (1 - smooth((tau - tHit - 0.9) / 0.5));
-    go(P_PIT, 'PIT', rel ? bl : POCKET || MITT_LK, 0.85);
-    go(P_BAT, 'BAT', rel ? bl : rp, wBat);
+    go(P_PIT, 'PIT', rel ? bl : POCKET || MITT_LK, 0.85, tau > RIG.T_REL - 1.0 && tau < RIG.T_REL + 0.35);
+    go(P_BAT, 'BAT', rel ? bl : rp, wBat, batFast);
     go(F.C.p, 'C', rel ? bl : rp, 0.85);
     UM.forEach(({ p }, i) => go(p, 'U' + i, rel ? bl : rp, 0.8));
     RUN.forEach((x, i) => go(x.p, 'R' + i, rel ? bl : rp, tau < x.r.t0 ? 0.8 : 0.2));

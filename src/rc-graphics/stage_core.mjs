@@ -1,4 +1,4 @@
-/* 랭커 도장깨기 3D 하이라이트 — 사이트 판(2026-12-12 09:59 · site/make_site.mjs 가 무대 index.html 에서 만듦). 손으로 고치지 말고 무대를 고친 뒤 다시 만들 것. */
+/* 랭커 도장깨기 3D 하이라이트 — 사이트 판(2026-12-13 02:10 · site/make_site.mjs 가 무대 index.html 에서 만듦). 손으로 고치지 말고 무대를 고친 뒤 다시 만들 것. */
 
 /* 랭커전 3D 하이라이트 시험판 — 무대(경기장 · 관중 · 선수 몸 · 배트 · 공 · 화면 글자 도구)는 이 파일, 장면 대본(선수 배치 · 동작 · 공 · 카메라 · 글자)은 scene_*.mjs.
    ?scene=hr(홈런 · 기본) · k(삼진) · 1b(안타) · 동작 계산은 Mixamo Y Bot 뼈대 · ?body=vroid 면 VRoid 몸 · ?look=anime 면 선수 사진 화풍. renderFrame(t) 하나로 그린다(같은 t = 같은 그림). */
@@ -431,7 +431,10 @@ function renderFrame(t) { renderer.info.reset(); const _t0 = performance.now(); 
   const fl = SC.flash(tau, s); flash.visible = !!fl; if (fl) { flash.position.copy(fl.p); flash.scale.set(fl.size, fl.size, 1); flash.material.opacity = fl.op; }
   if (FX.cull) cullMen(); if (FX.olod) lodMen(); if (FX.blob) blobMen();
   if (FASTM) for (const m of SC.all) if (m.wrap.visible && m.sync && !m.fresh) { m.sync(); m.synced = true; }   /* 동작을 옮긴 뒤 자리를 또 옮긴 선수만 다시 */
-  if (SC.life && !NOLIFE && VB) SC.life(tau, camera.position, !!TIER && TIER.key === 'low');   /* 12-12 생기: 시선 · 숨쉬기 · 머리카락(VRoid 몸일 때만 · ?life=0 이면 끔) */
+  if (SC.life && !NOLIFE && VB) { SC.life(tau, camera.position, !!TIER && TIER.key === 'low');   /* 12-12 생기: 시선 · 숨쉬기 · 머리카락(VRoid 몸일 때만 · ?life=0 이면 끔) */
+    /* 12-12 2단계: 생기가 손(팔 · 엉덩이)을 옮긴 뒤 방망이 · 손에 든 공을 손에 다시 맞춤(위에서 먼저 놓은 자리는 생기 전 손) */
+    const bt2 = SC.bat(tau); if (bt2) { batObj.position.copy(bt2.G); batObj.quaternion.setFromUnitVectors(V(0, 1, 0), bt2.D.clone().normalize()); }
+    if (ball.visible) { const p2 = SC.ball(tau, s).p; ball.position.copy(p2); if (glow.visible) glow.position.copy(p2); } }
   if (HQ) { HQ.updateMen(SC.all, camera, TIER, renderer.shadowMap.enabled ? (s._sb ||= HQ.shadowBox(s.sh[0], s.sh[1], s._kd || KEYDIR)) : null); if (FLARES) FLARES.update(camera, TIER.flare);
     DOF.enabled = !!s.dof && !co && TIER.dof > 0; if (DOF.enabled) DOF.focus = camera.position.distanceTo(SC.focus(s, tau)); }
   else { bokeh.enabled = !!s.dof && !co && !OFF.has('bokeh'); if (s.dof) bokeh.uniforms.focus.value = camera.position.distanceTo(SC.focus(s, tau)); }
