@@ -39,9 +39,9 @@ import { mergeIntoDeck as verifyMerge, asNewDeck as verifyNewDeck, deckApplied a
 import { hangulIndex, normQuery, splitJamo } from "./hangul-search.js";
 import { ICONS as SK_ICONS, GRADES as SK_GRADES } from "./skill-icons.js";
 /* in100 홍보 — 새 판(시즌)을 올리면 IN100_LATEST 를 그 판 id 로 바꾼다 → 왕관 단추 · 메뉴의 NEW 가 다시 붙는다 */
-var IN100_LATEST = "s244", IN100_SEASON = 244;
-/* 고를 수 있는 판 (public/in100/<id>.json) — 맨 앞이 최신. in100 화면 '판 고르기'에 나온다 (2026-11-10 시즌 240 · 11-18 시즌 241 · 11-24 시즌 242 · 11-30 시즌 243 · 12-08 시즌 244) */
-var IN100_SNAPS = [{ id: "s244", season: 244 }, { id: "s243", season: 243 }, { id: "s242", season: 242 }, { id: "s241", season: 241 }, { id: "s240", season: 240 }, { id: "s239", season: 239 }];
+var IN100_LATEST = "s245", IN100_SEASON = 245;
+/* 고를 수 있는 판 (public/in100/<id>.json) — 맨 앞이 최신. in100 화면 '판 고르기'에 나온다 (2026-11-10 시즌 240 · 11-18 시즌 241 · 11-24 시즌 242 · 11-30 시즌 243 · 12-08 시즌 244 · 12-14 시즌 245) */
+var IN100_SNAPS = [{ id: "s245", season: 245 }, { id: "s244", season: 244 }, { id: "s243", season: 243 }, { id: "s242", season: 242 }, { id: "s241", season: 241 }, { id: "s240", season: 240 }, { id: "s239", season: 239 }];
 function in100SeenGet() { try { return localStorage.getItem("in100Seen") || ""; } catch (e) { return ""; } }
 function in100SeenSet() { try { localStorage.setItem("in100Seen", IN100_LATEST); } catch (e) {} }
 /* 연구소 홍보 — 새 기능을 알릴 때 LAB_LATEST 를 바꾼다 → 연구소 메뉴 · 새 기능 탭에 NEW. 그 탭을 한 번 열면 사라진다 (2026-11-30 사용자)
