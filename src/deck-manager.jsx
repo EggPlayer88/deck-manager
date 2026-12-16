@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { downloadSquadImage as downloadSquadTemplate } from "./squad-share.js";
 import { photoIndex, alivePhoto, smallPhoto } from "../scripts/photo-lib.mjs";
-import KboPromoBanner from "./KboPromoBanner.jsx";
+import FairballBanner from "./FairballBanner.jsx";
 /* 클럽 라운지 — 화면은 club-lounge.jsx, 서버 일은 club-api.js. 이 파일은 덱 계산(카드 표기·점수)만 넘겨 준다 */
 import ClubLoungePage, { CLUB_IMPACT_SHORT, CLUB_SCORE_TAG } from "./club-lounge.jsx";
 /* 개발자에게 커피 — 메뉴 구석의 작은 버튼과 선물코드 창 (coffee-gift.jsx) */
@@ -7538,7 +7538,7 @@ function LineupPage(p) {
   var _skSplit = useState(false); var skSplit = _skSplit[0]; var setSkSplit = _skSplit[1];
   /* KBO 구단주 홍보 배너 — 메뉴 링크와 같은 조건(구글 로그인)·같은 주소. 게스트는 게임에 못 들어가 뺀다.
      숨김 여부는 첫 그림부터 정해 두어 화면이 뒤늦게 밀리지 않게 한다 */
-  var _promo = useState(function () { return !kboPromoHidden(); }); var promoOpen = _promo[0]; var setPromoOpen = _promo[1];
+  var _promo = useState(function () { return !fbPromoHidden(); }); var promoOpen = _promo[0]; var setPromoOpen = _promo[1];
   var _dragSlot = useState(null); var dragSlot = _dragSlot[0]; var setDragSlot = _dragSlot[1];
   /* 사진 캐시: {선수이름: [url, ...]} - useState로 re-render 보장 */
   var _photoCache = useState({});var photoCache=_photoCache[0];var setPhotoCache=_photoCache[1];
@@ -8450,9 +8450,10 @@ function LineupPage(p) {
   /* 가중치 줄은 줄임말, 원래 이름은 마우스를 올리면 */
   var wNow = getW(), wSp = getPW("선발"), wRp = getPW("중계");
   /* 자리 — 모바일은 TOTAL SCORE 바로 아래(구장보다 위), PC 는 구장·투수 개요 아래 타선표 위. 라인업에 한 번만 */
-  var promo = (p.authType === "google" && p.gameUrl && promoOpen) ? (
-    <div style={{ marginBottom: mob ? 14 : 16 }}>
-      <KboPromoBanner href={p.gameUrl} onDismiss={function () { kboPromoHide(7); setPromoOpen(false); }} />
+  /* 페어볼 홍보 띠 (12-16 kbo-sim 배너 자리) — 로그인 방식과 상관없이 모두에게, × 누르면 7일 숨김 */
+  var promo = promoOpen ? (
+    <div style={{ marginBottom: mob ? 12 : 14 }}>
+      <FairballBanner onDismiss={function () { fbPromoHide(7); setPromoOpen(false); }} />
     </div>
   ) : null;
 
@@ -9501,11 +9502,11 @@ function TeamPickModal(p){
    (# 뒤는 서버로 가지 않고, 게임이 읽자마자 주소창에서 지운다) */
 var KBO_GAME_URL="https://kbo-sim.vercel.app";
 function kboGameUrl(googleId){return KBO_GAME_URL+"/#sso=deck"+(googleId?"&hint="+encodeURIComponent(googleId):"");}
-/* 라인업 화면의 KBO 구단주 홍보 배너 — × 를 누르면 7일 동안 숨긴다.
+/* 라인업 화면의 페어볼 홍보 띠(12-16, 그 전엔 KBO 구단주 배너 — kbo-promo-hide-until) — × 를 누르면 7일 동안 숨긴다.
    테마처럼 이 브라우저에만 적는다. 저장소가 막힌 브라우저는 이번에만 닫히고 다음에 다시 뜬다 */
-var KBO_PROMO_KEY="kbo-promo-hide-until";
-function kboPromoHidden(){try{return Number(localStorage.getItem(KBO_PROMO_KEY)||0)>Date.now();}catch(e){return false;}}
-function kboPromoHide(days){try{localStorage.setItem(KBO_PROMO_KEY,String(Date.now()+days*864e5));}catch(e){}}
+var FB_PROMO_KEY="fairball-promo-hide-until";
+function fbPromoHidden(){try{return Number(localStorage.getItem(FB_PROMO_KEY)||0)>Date.now();}catch(e){return false;}}
+function fbPromoHide(days){try{localStorage.setItem(FB_PROMO_KEY,String(Date.now()+days*864e5));}catch(e){}}
 
 /* 계정 그림 — 구글이면 G, 게스트면 이름 첫 글자 (PC · 태블릿 메뉴 아래쪽과 같은 모양) */
 function AcctAvatar(p){
