@@ -19,7 +19,8 @@ function rowsOf(table) {
   CATS.forEach(function (c) {
     var t = (table && table[c]) || {};
     Object.keys(t).forEach(function (n) {
-      var v = t[n]; if (n.charAt(0) === "_" || !Array.isArray(v)) return;
+      /* 전업 지명타자의 계승 카드용 줄(…,계승 · …,계승수비)은 라인업이 알아서 바꿔 쓰는 줄 — 표에는 안 띄운다 (2026-12-16) */
+      var v = t[n]; if (n.charAt(0) === "_" || !Array.isArray(v) || /,계승/.test(n)) return;
       var s = LVS.map(function (l, i) { var x = v[i]; return typeof x === "number" && isFinite(x) ? x : 0; });
       out.push({ c: c, n: n, k: ns(n), s: s, ic: iconOf(c, n), ref: /버프포함/.test(n), zero: !s.some(Boolean) });
     });
@@ -44,6 +45,7 @@ function Detail(p) {
   var x = p.x, r = x.r, mob = p.mobile;
   var notes = [];
   if (r.ref) notes.push("팀 버프까지 넣은 참고 값이에요 — 덱 점수(TOTAL)에는 팀 버프를 따로 더해요.");
+  if (/^전업\s*지명타자/.test(r.n)) notes.push("전업 DH 카드(도감 포지션 지명타자)가 지명타자 자리에 섰을 때 값이에요. 계승으로 이 스킬을 받은 다른 포지션 카드는 지명타자 자리에서 1.0 ~ 2.0점 낮고, 다른 자리에서는 수비 · 파정선 효과가 빠져요 — 라인업에서 알아서 셉니다.");
   if (r.zero) notes.push("점수에 드는 효과가 없는 스킬이에요(모든 레벨 0점).");
   else if (r.s.some(function (v) { return !v; })) notes.push("— 칸은 그 레벨이 없는 거예요(국가대표 스킬은 Lv6 까지).");
   var info = (<div style={{ display: "grid", gap: 6, fontSize: 12, lineHeight: 1.55 }}>
@@ -240,7 +242,8 @@ export default function SkillTablePage(p) {
     </div>
     <div style={{ fontSize: 11, color: "var(--td)", lineHeight: 1.65, padding: "12px 4px 4px" }}>
       {"· 라인업 · 내 선수 화면의 스킬 점수와 같은 값이에요(같은 레벨 기준) · — 칸은 그 레벨이 없는 스킬(국가대표 스킬은 Lv6 까지)"}<br />
-      {"· 포수리드(버프포함)는 팀 버프까지 넣은 참고 줄이에요 · '내 덱 레벨'은 지금 라인업 선수가 가진 스킬만 라인업 점수와 같은 레벨로 보여요"}
+      {"· 포수리드(버프포함)는 팀 버프까지 넣은 참고 줄이에요 · '내 덱 레벨'은 지금 라인업 선수가 가진 스킬만 라인업 점수와 같은 레벨로 보여요"}<br />
+      {"· 전업 지명타자는 전업 DH 카드가 지명타자 자리에 섰을 때 값이에요 — 계승 카드 · 다른 자리는 라인업에서 알아서 낮춰 셉니다"}
     </div>
   </div>);
 }

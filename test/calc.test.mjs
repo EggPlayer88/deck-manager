@@ -24,6 +24,8 @@ import { POS_TRAIN } from './calc-extract.mjs';
 import { PLAB_TOPS, PLAB_SRP_TOP, PLAB_POT_CAP, plabPotRule, plabSlotOf, plabCtx, plabUsable, plabScore, plabParts, PEAK_TRAIN as PL_PEAK_TRAIN, getPW as PL_getPW } from './calc-extract.mjs';
 import { plabSet, PEAK_SKILLS as PS_PEAK, PEAK_SPEC as PS_SPEC, TRAIN_POINTS as PS_TP, skillPickable as PS_pick, skillAllowedAt as PS_at, variantAllowed as PS_var, isNatOnlySkill as PS_nat } from './calc-extract.mjs';
 import { PLAB_SETS } from '../src/player-lab-sets.js';
+import { SD_RECENT_YEAR as SD7_Y, sdRangeStarts as SD7_starts, LAB_SP_MAX as SD7_LABMAX, enhOptsOf as GG_opts, GG_AWK_EXT as GG_EXT, awkLv as GG_awk, ENHANCE_LEVELS as GG_LV, calcSDBonus as SD7_sdb } from './calc-extract.mjs';
+import { DH_SKILL as DH_S, dhSkillName as DH_name, dhPl as DH_pl, pickDhSkill as DH_pick, skillDistHave as DH_have } from './calc-extract.mjs';
 import { LEADER_TABLE as L_TABLE, LEADER_STEPS as L_STEPS, LEADER_SELF_BONUS as L_SELF, leaderGains as L_gains, leaderLv as L_lv, computeLineupSetDeck as L_csd, calcSDBonus as L_sdb, calcPit as L_pit, lineupLu as L_lu, velCounts as L_vc, rankTrainMissing as L_rtm } from './calc-extract.mjs';
 import { LEADER_MAX_LV as L_MAX } from './calc-extract.mjs';
 import { velWeighted as V_velWeighted, velMissing as V_velMissing, getPW as V_getPW, getEnhVal as V_getEnhVal, calcSDBonus as V_calcSDBonus, calcPit as V_calcPit, pitStatScore as V_pitStatScore, CATCH_LEAD_PIT as V_CATCH, v11EditCopy as V_v11EditCopy, applyV11 as V_applyV11, v11WeightsOk as V_v11WeightsOk, rankTrainMissing as V_rankTrainMissing, lineupLu as V_lineupLu, __setSeed as V_setSeed, mergePl as V_mergePl, peakPl as V_peakPl, LAB_STD_FIELDS as V_LAB_STD_FIELDS } from './calc-extract.mjs';
@@ -629,6 +631,23 @@ eq('중계 수호신은 승리조', variantAllowed('수호신(승리조)', vc('�
 eq('중계 수호신 셋업2는 제외', variantAllowed('수호신(셋업2)', vc('중계')) ? 1 : 0, 0);
 eq('중계 긴급투입은 추격조', variantAllowed('긴급투입(추격조)', vc('중계')) ? 1 : 0, 1);
 eq('중계 승리의함성은 필승조', variantAllowed('승리의함성(필승조)', vc('중계')) ? 1 : 0, 1);
+/* 연결 고리 (V.5.08.00 · 2026-12-16) — v1.1 규칙으로 다시 세어 표와 견줌 · 확률은 사용자 지정 */
+{
+  const own = [5, 5, 6, 6, 7, 7], deb = [5, 6, 8, 10, 12, 14], nx = [2, 2, 3, 3, 3, 4];
+  const c8 = (q) => (q >= 0.9 ? 1 : 0.8);
+  [['중계', '필승조', 0.3, 0.6], ['중계', '분업', 0.3, 0.9], ['중계', '추격조', 0.9, 0.3], ['중계', '롱릴리프', 0.7, 0.4], ['마무리', '마무리', 0.15, 0.1]].forEach(([c, r, p, q]) => {
+    const t = SKILLS_V11[c]['연결 고리(' + r + ')'];
+    const bad = own.filter((o, i) => Math.abs(t[i] - (o * 2.4 + deb[i] * 2.25 * 1.1 * p * c8(p) + nx[i] * 2.15 * 0.9 * q * c8(q))) > 0.0051).length;
+    eq('연결 고리(' + r + ') Lv5 ~ 10 = 규칙대로', bad, 0);
+    eq('연결 고리(' + r + ') 는 메이저', SKILLS_V11._major[c]['연결 고리(' + r + ')'] ? 1 : 0, 1);
+  });
+  eq('중계 연결 고리는 뽑기 풀에 필승조 줄 하나', ['필승조', '분업', '추격조', '롱릴리프'].filter((r) => variantAllowed('연결 고리(' + r + ')', vc('중계'))).join() === '필승조' ? 1 : 0, 1);
+  eq('마무리 줄은 마무리 풀에', variantAllowed('연결 고리(마무리)', vc('마무리')) && skillAllowedAt('연결 고리(마무리)', '마무리', false) ? 1 : 0, 1);
+  eq('선발에는 안 뜬다', skillAllowedAt('연결 고리(추격조)', '선발', false) ? 1 : 0, 0);
+  eq('승리조 자리에 추격조 줄이면 필승조로 알려 줌', skillSlotHint('연결 고리(추격조)', '승리조', '중계') === '연결 고리(필승조)' ? 1 : 0, 1);
+  eq('셋업 자리에 필승조 줄이면 분업으로', ['셋업1', '셋업2'].every((g) => skillSlotHint('연결 고리(필승조)', g, '중계') === '연결 고리(분업)') ? 1 : 0, 1);
+  eq('맞는 자리면 알림 없음', skillSlotHint('연결 고리(추격조)', '패전조', '중계') + skillSlotHint('연결 고리(롱릴리프)', '롱릴리프', '중계') + skillSlotHint('연결 고리(분업)', '셋업2', '중계') === '' ? 1 : 0, 1);
+}
 eq('중계 기선제압은 셋업제외', variantAllowed('기선제압(셋업제외불펜)', vc('중계')) ? 1 : 0, 1);
 eq('선발 라이징스타는 3~5선발', variantAllowed('라이징스타(3~5선발)', vc('선발')) ? 1 : 0, 1);
 eq('마무리 타선지원은 (마무리)', variantAllowed('타선지원(마무리)', vc('마무리')) ? 1 : 0, 1);
@@ -799,7 +818,7 @@ console.log('\n[POTM 규칙] 2026-09-18 — (구단, 선수) 한 쌍 · 라이�
   eq('스페셜 시그 +2', potmEffect(sp({ cardType: '시그니처' }), on(sp())).stat, 2);
   eq('스페셜 국대 +2', potmEffect(sp({ cardType: '국가대표' }), on(sp())).stat, 2);
   eq('스페셜 셋포 — 임팩트 8', potmEffect(sp(), on(sp())).setScore, 8);
-  eq('스페셜 셋포 — 골글 7', potmEffect(sp({ cardType: '골든글러브' }), on(sp())).setScore, 7);
+  eq('스페셜 셋포 — 골글 8 (특훈 4레벨로 7 + 1, 2026-12-16)', potmEffect(sp({ cardType: '골든글러브' }), on(sp())).setScore, 8);
   const spO = sp({ team: '두산' });
   eq('스페셜 타팀은 효과 없음', potmEffect(spO, on(spO)).on ? 1 : 0, 0);
   const spFa = sp({ team: '두산', isFa: true });
@@ -1744,9 +1763,10 @@ console.log('\n[세트덱 인게임 대조] 2026-09-17 사용자 확인 — 선�
     if (rs.length !== 2 || !L || !R) return false;
     if (r.type === 'yearLR') return !!L.year && !!R.year;
     if (r.type === 'lrYear') return !L.year && !!R.year;
+    if (r.type === 'lrRange') return !!L.recent7 && !!R.range3;   /* 205 — 좌 최신 7개년 · 우 고른 3개년 (2026-12-16) */
     return !L.year && !R.year;
   });
-  eq('패널 33구간과 효과 표가 같은 모양', sameShape && SD_ROWS.length === 33 ? 1 : 0, 1);
+  eq('패널 34구간과 효과 표가 같은 모양 (205 더함 · 2026-12-16)', sameShape && SD_ROWS.length === 34 ? 1 : 0, 1);
   eq('33구간 모두 좌/우 택1 (고정 구간 없음)',
     SD_ROWS.every((r) => r.type !== 'auto') && SD_RULES.every((r) => r.side === 'L' || r.side === 'R') ? 1 : 0, 1);
   const keysOk = SD_RULES.every((r) => ['bat', 'pit'].every((role) =>
@@ -1816,7 +1836,7 @@ console.log('\n[옛 형식 줄 → 덱별 형식] 덱 목록을 쓸 때 맨 위 
 
 console.log('\n[세트덱 점수] FA 는 시그니처 -1, 임팩트 -2 — 총 셋포와 화면 표시가 같은 값을 쓴다');
 {
-  eq('골든글러브 6', cardSetScore({ cardType: '골든글러브' }), 6);
+  eq('골든글러브 7 (특훈 4레벨 · 2026-12-16)', cardSetScore({ cardType: '골든글러브' }), 7);
   eq('시그니처 8', cardSetScore({ cardType: '시그니처' }), 8);
   eq('시그니처 FA 7 (-1)', cardSetScore({ cardType: '시그니처', isFa: true }), 7);
   eq('임팩트 7', cardSetScore({ cardType: '임팩트' }), 7);
@@ -1824,7 +1844,7 @@ console.log('\n[세트덱 점수] FA 는 시그니처 -1, 임팩트 -2 — 총 �
   eq('국가대표 8', cardSetScore({ cardType: '국가대표' }), 8);
   eq('올스타 — 덱 구단 없으면 2', cardSetScore({ cardType: '올스타' }), 2);
   eq('라이브는 카드에 적힌 점수', cardSetScore({ cardType: '라이브', setScore: 9 }), 9);
-  eq('FA 가 없는 카드는 FA 표시가 있어도 그대로 (골글 6)', cardSetScore({ cardType: '골든글러브', isFa: true }), 6);
+  eq('FA 가 없는 카드는 FA 표시가 있어도 그대로 (골글 7)', cardSetScore({ cardType: '골든글러브', isFa: true }), 7);
   eq('빈 칸 0', cardSetScore(null), 0);
   eq('감점이 없는 카드는 적힌 점수 그대로 (라이브 -1 에 FA 표시)', cardSetScore({ cardType: '라이브', setScore: -1, isFa: true }), -1);
 
@@ -1834,7 +1854,7 @@ console.log('\n[세트덱 점수] FA 는 시그니처 -1, 임팩트 -2 — 총 �
     CP: { cardType: '임팩트', ...(x.cp || {}) }, BN1: { cardType: '임팩트', ...(x.bn || {}) } });
   const total = (d, sd) => computeLineupSetDeck((s) => d[s] || null, sd || { liveSetPo: 0 });
   const base = total(deck({}));
-  eq('기준 총 셋포 (골글 6 + 시그 8 + 임팩트 7 + 후보 임팩트 7)', base, 28);
+  eq('기준 총 셋포 (골글 7 + 시그 8 + 임팩트 7 + 후보 임팩트 7)', base, 29);
   eq('라인업 임팩트 FA — 총 셋포 -2', base - total(deck({ cp: { isFa: true } })), 2);
   eq('후보 임팩트 FA — 총 셋포 -2', base - total(deck({ bn: { isFa: true } })), 2);
   eq('시그니처 FA — 총 셋포 -1', base - total(deck({ sig: { isFa: true } })), 1);
@@ -1906,7 +1926,7 @@ console.log('\n[FA·와일드카드] 타팀 선수만 — 선택 팀 취급 · �
       && teamFlagStatAdj({ cardType: '국가대표' }) === 0 && teamFlagStatAdj({ cardType: '골든글러브', isFa: true }) === 0 ? 1 : 0, 1);
 
   /* 특훈 횟수 = 기본 보너스 */
-  eq('특훈 — 골글 3', specTrialsOf({ cardType: '골든글러브' }), 3);
+  eq('특훈 — 골글 4 (특훈 4레벨 · 2026-12-16)', specTrialsOf({ cardType: '골든글러브' }), 4);
   eq('특훈 — 시그 FA 5', specTrialsOf({ cardType: '시그니처', isFa: true }), 5);
   eq('특훈 — 국대 4', specTrialsOf({ cardType: '국가대표' }), 4);
   eq('특훈 — 국대 와일드카드 6', specTrialsOf({ cardType: '국가대표', isWildcard: true }), 6);
@@ -2526,7 +2546,7 @@ console.log('\n[데이터센터] 스킬 상위 0.1% 표시 — 분포 꼬리(상
   const ia = src.indexOf('var PREBUILT_SKILL_DIST = ');
   const SKD = JSON.parse(src.slice(src.indexOf('{', ia), src.indexOf('};', ia) + 1));
   const keys = Object.keys(SKD);
-  eq('꼬리 표 84가지 (분포 표와 같은 키 — 2025 올스타 12가지 포함)', keys.filter((k) => Array.isArray(PREBUILT_SKILL_TAIL[k]) && PREBUILT_SKILL_TAIL[k].length === SKILL_TAIL_TOPS.length).length, 84);
+  eq('꼬리 표 105가지 (분포 표와 같은 키 — 2025 올스타 12가지 · 지명(전업 DH) 21가지 포함)', keys.filter((k) => Array.isArray(PREBUILT_SKILL_TAIL[k]) && PREBUILT_SKILL_TAIL[k].length === SKILL_TAIL_TOPS.length).length, 105);
   eq('꼬리는 상위 0.5% 칸보다 높고 갈수록 커진다', keys.every((k) => { const a = SKD[k]; let p0 = a[a.length - 2]; return PREBUILT_SKILL_TAIL[k].every((x) => { const ok = x >= p0; p0 = x; return ok; }); }) ? 1 : 0, 1);
   const k = '타자|골든글러브|우|-', a = SKD[k], t = PREBUILT_SKILL_TAIL[k];
   eq('상위 0.1% 점수는 0.1%', pctFromDist(a, t[4], t), 0.1);
@@ -2657,9 +2677,12 @@ console.log('\n[연구소 ⚡ 점수] 실제 셋포로 — 200 이 안 되면 �
   const r200 = labRun(cs, '기아'), r199 = labRun(cs, '기아', null, { setPoint: 199 }), r250 = labRun(cs, '기아', null, { setPoint: 250 });
   eq('안 주면 200', r200.sp, 200);
   eq('199 면 199 로 센다', r199.sp, 199);
-  eq('200 을 넘으면 200 에서 멈춘다', r250.sp, 200);
+  eq('205 를 넘으면 205 에서 멈춘다 (⚡ 실제 덱 — 205 구간, 2026-12-16)', r250.sp, 205);
   eq('200 구간이 빠지면 점수가 내려간다', r199.tiers[0].total < r200.tiers[0].total ? 1 : 0, 1);
-  eq('200 을 넘는 셋포는 200 과 같은 점수', r250.tiers[0].total === r200.tiers[0].total ? 1 : 0, 1);
+  const r204 = labRun(cs, '기아', null, { setPoint: 204 }), r205 = labRun(cs, '기아', null, { setPoint: 205 });
+  eq('200 ~ 204 는 200 과 같은 점수 (그 사이 구간 없음)', r204.tiers[0].total === r200.tiers[0].total ? 1 : 0, 1);
+  eq('205 를 넘는 셋포는 205 와 같은 점수', r250.tiers[0].total === r205.tiers[0].total ? 1 : 0, 1);
+  eq('205 구간이 붙으면 점수가 오른다', r205.tiers[0].total > r204.tiers[0].total ? 1 : 0, 1);
 }
 
 
@@ -4702,6 +4725,114 @@ console.log('\n[선수 연구소] 1 · 10 · 30% 대표 설정(src/player-lab-se
   eq('스킬표에 없는 이름이면 예전처럼 분포 점수로', broken.skills.length === 0 && Math.abs(broken.skill - distValueAt(PREBUILT_SKILL_DIST['타자|골든글러브|우|-'], 10)) < 0.02 ? 1 : 0, 1);
   __setScoreVer('v10');
   eq('구버전에서는 표를 쓰지 않는다', plabSet(bat(), 10, PLAB_SETS) === null ? 1 : 0, 1);
+}
+
+/* ═══ 전업 지명타자 (V.5.08.00 신규 메이저 · 2026-12-16 사용자 확정) ═══
+   ① 상대 투수 약화 = 늘 ② 수비 − · 파정선 + = 지명타자 자리 ③ OVR 조건 = 카드 종류 × 전업 DH(도감 포지션 지명타자) 여부
+   표 4줄 = 전업 DH 카드가 지명타자 자리 · 숨은 줄 ',계승'(다른 포지션 카드 · 지명 자리) · ',계승수비'(다른 포지션 카드 · 다른 자리) */
+console.log('\n[전업 지명타자]');
+__setScoreVer('v11');
+{
+  const S6 = (n, lv) => getSkillScore(n, lv || 6, '타자');
+  [['임팩', [17.45, 21.49, 28.36, 32.86, 37.36, 44.23]], ['국대', [15.64, 18.79, 25.66, 30.16, 34.66, 41.53]], ['시그/올스타', [15.64, 18.79, 25.66, 30.16, 34.66, 41.53]], ['골글', [15.42, 18.46, 25.32, 29.82, 34.32, 41.19]]]
+    .forEach(([ct, v]) => v.forEach((x, i) => eq('전업 지명타자(' + ct + ') Lv' + (i + 5), S6('전업 지명타자(' + ct + ')', i + 5), x)));
+  eq('계승 · 지명 자리 시그 Lv6 = ③ 확률만 0.20 (17.45)', S6('전업 지명타자(시그/올스타,계승)'), 17.45);
+  eq('계승 · 지명 자리 임팩 Lv6 (0.50) 19.47', S6('전업 지명타자(임팩,계승)'), 19.47);
+  eq('계승 · 다른 자리 골글 Lv10 = ① + ③ 만 (12.5)', S6('전업 지명타자(골글,계승수비)', 10), 12.5);
+  eq('지명 자리 효과(②)는 Lv6 9.00 — 계승 두 줄의 차', Math.round((S6('전업 지명타자(국대,계승)') - S6('전업 지명타자(국대,계승수비)')) * 100) / 100, 9);
+  eq('띄어쓰기 없이 써도 찾는다', S6('전업지명타자(임팩)'), 21.49);
+  eq('메이저 (게임 공지 신규 메이저)', ['임팩', '국대', '시그/올스타', '골글'].every((c) => MAJOR_V11['타자']['전업 지명타자(' + c + ')']) ? 1 : 0, 1);
+  eq('타자 표에만', ['선발', '중계', '마무리'].some((c) => Object.keys(SKILLS_V11[c]).some((n) => skillBaseName(n) === DH_S)) ? 0 : 1, 1);
+  /* 줄 고르기 — 자리 · 카드 포지션 */
+  const dh = { role: '타자', subPosition: 'DH' }, fb = { role: '타자', subPosition: '1B' }, nm = '전업 지명타자(시그/올스타)';
+  eq('전업 DH · 지명 자리 = 표 줄', DH_name(nm, dh, 'DH') === nm ? 1 : 0, 1);
+  eq('전업 DH · 자리 모름(라인업 밖) = 표 줄', DH_name(nm, dh, undefined) === nm ? 1 : 0, 1);
+  eq('계승 카드 · 지명 자리 = ,계승', DH_name(nm, fb, 'DH') === '전업 지명타자(시그/올스타,계승)' ? 1 : 0, 1);
+  eq('계승 카드 · 자리 모름 = 지명 자리로 본다(,계승)', DH_name(nm, fb, null) === '전업 지명타자(시그/올스타,계승)' ? 1 : 0, 1);
+  eq('계승 카드 · 다른 자리 = ,계승수비', DH_name(nm, fb, '1B') === '전업 지명타자(시그/올스타,계승수비)' ? 1 : 0, 1);
+  eq('전업 DH 를 다른 자리에 넣으면 ,계승수비 (게임에선 못 섬)', DH_name(nm, dh, 'LF') === '전업 지명타자(시그/올스타,계승수비)' ? 1 : 0, 1);
+  eq('숨은 줄 이름이 저장돼 있어도 같은 규칙', DH_name('전업 지명타자(임팩,계승)', dh, 'DH') === '전업 지명타자(임팩)' ? 1 : 0, 1);
+  eq('다른 스킬은 그대로', DH_name('패기(임팩)', fb, '1B') === '패기(임팩)' ? 1 : 0, 1);
+  eq('투수는 그대로 (dhPl)', DH_pl({ role: '투수', skill1: nm }, 'DH').skill1 === nm ? 1 : 0, 1);
+  /* 점수 계산 — calcSDBonus 가 넘긴 자리(_slot)로 */
+  const bt = (sub) => ({ role: '타자', subPosition: sub, cardType: '시그니처', power: 80, accuracy: 80, eye: 70, patience: 60, launchAngle: 0, hand: '우', sLvManual: true, skill1: nm, s1Lv: 6 });
+  const tot = (pl, slot) => calcBat(pl, lineupLu(pl), { p: 0, a: 0, e: 0, n: 0, ptSkills: [], _slot: slot }).total;
+  eq('calcBat — 계승 카드 지명 자리 − 다른 자리 = ② 9.00', Math.round((tot(bt('1B'), 'DH') - tot(bt('1B'), '1B')) * 100) / 100, 9);
+  eq('calcBat — 전업 DH − 계승 카드(둘 다 지명 자리) = 18.79 − 17.45', Math.round((tot(bt('DH'), 'DH') - tot(bt('1B'), 'DH')) * 100) / 100, 1.34);
+  eq('calcBat — 자리 정보가 없으면 지명 자리로 (전업 DH = 표 값)', Math.round((tot(bt('DH'), undefined) - tot(bt('DH'), 'DH')) * 100) / 100, 0);
+  /* 고르는 목록 · 뽑기 풀 */
+  eq('숨은 줄은 고르는 목록에 없다', PS_pick('전업 지명타자(임팩,계승)', '타자') || PS_pick('전업 지명타자(골글,계승수비)', '타자') ? 0 : 1, 1);
+  eq('표 줄은 고를 수 있다', PS_pick('전업 지명타자(임팩)', '타자') ? 1 : 0, 1);
+  eq('뽑기 풀 — 보통 타자에는 없다', PS_at('전업 지명타자(임팩)', '타자', false, false) ? 0 : 1, 1);
+  eq('뽑기 풀 — 지명(전업 DH)에는 있다', PS_at('전업 지명타자(임팩)', '타자', false, true) ? 1 : 0, 1);
+  eq('카드 종류 변형 — 임팩트는 (임팩)', PS_var('전업 지명타자(임팩)', { cat: '타자', cardType: '임팩트', hand: '우' }) && !PS_var('전업 지명타자(골글)', { cat: '타자', cardType: '임팩트', hand: '우' }) ? 1 : 0, 1);
+  eq('카드 종류 변형 — 라이브 · 올스타는 (시그/올스타)', DH_pick('라이브') === '전업 지명타자(시그/올스타)' && DH_pick('올스타') === '전업 지명타자(시그/올스타)' ? 1 : 0, 1);
+  eq('분포 키 — 지명', skillDistKey('타자', '시그니처', '우', false, true) === '타자|시그니처|우|지명' ? 1 : 0, 1);
+  eq('분포 키 — 포수가 먼저', skillDistKey('타자', '시그니처', '우', true, true) === '타자|시그니처|우|포수' ? 1 : 0, 1);
+  eq('분포 키 — 투수는 지명 없음', skillDistKey('선발', '시그니처', '우', false, true) === '선발|시그니처|우|-' ? 1 : 0, 1);
+  eq('구운 표에 지명 키가 없으면 보통 키로', DH_have({ '타자|시그니처|우|-': [1] }, '타자|시그니처|우|지명') === '타자|시그니처|우|-' ? 1 : 0, 1);
+  eq('구운 표에 지명 키가 있으면 그대로', DH_have({ '타자|시그니처|우|지명': [1] }, '타자|시그니처|우|지명') === '타자|시그니처|우|지명' ? 1 : 0, 1);
+}
+
+/* ═══ 세트덱 205 · 골든글러브 각성 10 ~ 12 (V.5.08.00 · 2026-12-16) ═══ */
+console.log('\n[세트덱 205 · 골글 12각]');
+__setScoreVer('v11');
+{
+  const b = (ct, yr, extra) => Object.assign({ role: '타자', cardType: ct, year: yr, stars: 5, team: '기아', subPosition: '1B', power: 80, accuracy: 80, eye: 70, patience: 60 }, extra || {});
+  const sd = (v) => ({ teamName: '기아', s205: v });
+  /* 205 구간만 떼어 보기 — 셋포 205 와 204 의 차 (200 ~ 204 사이 구간은 없다) */
+  const d = (pl, v) => SD7_sdb(pl, '1B', sd(v), 205, 3).p - SD7_sdb(pl, '1B', sd(v), 204, 3).p;
+  eq('최신 연도 2026', SD7_Y, 2026);
+  eq('205 좌 — 2021 시그 +1', d(b('시그니처', '2021'), 'L'), 1);
+  eq('205 좌 — 2020 골글 +1 (7년의 첫해)', d(b('골든글러브', '2020'), 'L'), 1);
+  eq('205 좌 — 2019 시그 0', d(b('시그니처', '2019'), 'L'), 0);
+  eq('205 좌 — 라이브 2026 +1', d(b('라이브', '2026'), 'L'), 1);
+  eq('205 좌 — 임팩트는 어느 연도든 +1', d(b('임팩트', ''), 'L'), 1);
+  eq('205 우 2017 ~ 2019 — 2017 +1', d(b('시그니처', '2017'), 'R:2017'), 1);
+  eq('205 우 2017 ~ 2019 — 2019 +1', d(b('시그니처', '2019'), 'R:2017'), 1);
+  eq('205 우 2017 ~ 2019 — 2020 0', d(b('시그니처', '2020'), 'R:2017'), 0);
+  eq('205 우 2017 ~ 2019 — 2016 0', d(b('시그니처', '2016'), 'R:2017'), 0);
+  eq('205 우 — 임팩트는 어느 연도든 +1', d(b('임팩트', ''), 'R:2017'), 1);
+  eq('205 우 — 범위를 안 고르면 0', d(b('시그니처', '2018'), 'R:'), 0);
+  eq('205 를 안 고르면 0', d(b('시그니처', '2021'), ''), 0);
+  eq('205 좌 — 모든 능력치(인내도) +1', SD7_sdb(b('시그니처', '2021'), '1B', sd('L'), 205, 3).n - SD7_sdb(b('시그니처', '2021'), '1B', sd('L'), 204, 3).n, 1);
+  const tp = (ct, yr) => Object.assign({ role: '투수', position: '선발', subPosition: 'SP1', cardType: ct, year: yr, stars: 5, team: '기아' });
+  eq('205 좌 — 투수 변화 +1', SD7_sdb(tp('시그니처', '2023'), 'SP1', sd('L'), 205).c - SD7_sdb(tp('시그니처', '2023'), 'SP1', sd('L'), 204).c, 1);
+  eq('3년 후보 — 가장 많이 걸리는 범위가 먼저', SD7_starts(['2017', '2018', '2018', '2024'])[0], '2017');
+  eq('3년 후보 — 셋까지', SD7_starts(['2001', '2005', '2010', '2015', '2020']).length, 3);
+  eq('3년 후보 — 최신 연도를 넘는 범위는 없음', SD7_starts(['2026']).every((y) => +y + 2 <= 2026) ? 1 : 0, 1);
+  eq('⚡ 실제 덱 셋포 상한 205', SD7_LABMAX, 205);
+  /* 골글 각성 10 ~ 12 */
+  eq('골글은 12각성까지 고른다', GG_opts('골든글러브').length === 18 && GG_opts('골든글러브')[17] === '12각성' ? 1 : 0, 1);
+  eq('다른 카드는 9각성까지', ['시그니처', '임팩트', '국가대표', '올스타'].every((c) => GG_opts(c).length === 15 && GG_opts(c)[14] === '9각성') ? 1 : 0, 1);
+  eq('골글 선구 10각 = 9각 + 1', getEnhVal('골든글러브', '선구', '10각성', 5) - getEnhVal('골든글러브', '선구', '9각성', 5), 1);
+  eq('골글 파워 12각 = 9각 + 1', getEnhVal('골든글러브', '파워', '12각성', 5) - getEnhVal('골든글러브', '파워', '9각성', 5), 1);
+  eq('골글 정확 · 인내 12각 = 9각 + 1', ['정확', '인내'].every((st) => getEnhVal('골든글러브', st, '12각성', 5) - getEnhVal('골든글러브', st, '9각성', 5) === 1) ? 1 : 0, 1);
+  eq('9각성 값은 그대로 (파워 31)', getEnhVal('골든글러브', '파워', '9각성', 5), 31);
+  eq('표에 셋씩만 붙었다', ['파워', '정확', '선구', '인내', '변화', '구위', '제구', '구속'].every((st) => getEnhVal('골든글러브', st, '12각성', 5) === getEnhVal('골든글러브', st, '9각성', 5) + GG_EXT[st][2]) ? 1 : 0, 1);
+  /* 10 ~ 12각 추정(2026-12-16 사용자: 기존 규칙으로 추론 — 패치 뒤 확인값으로) — 10 선구 · 제구, 11 정확 · 변화, 12 파워 · 인내 · 구위 · 구속 */
+  eq('추정 — 11각 정확 +1 · 파워 그대로', (getEnhVal('골든글러브', '정확', '11각성', 5) - getEnhVal('골든글러브', '정확', '9각성', 5)) * 10 + (getEnhVal('골든글러브', '파워', '11각성', 5) - getEnhVal('골든글러브', '파워', '9각성', 5)), 10);
+  eq('추정 — 투수 10각 제구 +1 · 11각 변화 +1 · 12각 구위 +1', [['제구', '10각성'], ['변화', '11각성'], ['구위', '12각성']].every(([st, lv]) => getEnhVal('골든글러브', st, lv, 5) - getEnhVal('골든글러브', st, '9각성', 5) === 1) ? 1 : 0, 1);
+  eq('추정 — 투수 10각 구위 그대로', getEnhVal('골든글러브', '구위', '10각성', 5) - getEnhVal('골든글러브', '구위', '9각성', 5), 0);
+  /* 골글 특훈 4레벨 — 셋포 7 · 특훈 4회(국대와 같은 모형이라 분포 · 0.1% 배분이 국대와 같다) */
+  eq('골글 특훈 4회 0.1% 배분 = 국대 4회 (타자 7/5/1/0)', PS_SPEC['bat_골든글러브'].join() === '7,5,1,0' && PS_SPEC['bat_골든글러브'].join() === PS_SPEC['bat_국가대표'].join() ? 1 : 0, 1);
+  eq('골글 특훈 4회 0.1% 배분 = 국대 (선발 · 불펜)', ['pit', 'rp'].every((r) => PS_SPEC[r + '_골든글러브'].join() === PS_SPEC[r + '_국가대표'].join()) ? 1 : 0, 1);
+  eq('골글 특훈 분포 가운데 = 국대 (표본 차 0.15 안)', ['bat', 'pit', 'rp'].every((r) => Math.abs(PREBUILT_DIST['spec_' + r + '_골든글러브'][500] - PREBUILT_DIST['spec_' + r + '_국가대표'][500]) <= 0.15) ? 1 : 0, 1);
+  eq('골글 특훈 기본값(4회 × 파워) 아래는 분포에 없다', PREBUILT_DIST['spec_bat_골든글러브'][0] >= 4 ? 1 : 0, 1);
+  /* 12각 스킬 +2 — 고른 칸, 자동 레벨에만 */
+  const g = (extra) => Object.assign({ role: '타자', cardType: '골든글러브', enhance: '12각성', awkSlot: 2 }, extra || {});
+  eq('12각 고른 칸 +2', GG_awk(g(), 2), 2);
+  eq('다른 칸은 0', GG_awk(g(), 1), 0);
+  eq('11각이면 0', GG_awk(g({ enhance: '11각성' }), 2), 0);
+  eq('골글이 아니면 0', GG_awk(g({ cardType: '시그니처' }), 2), 0);
+  eq('자동 레벨 — 골글 6 + 2 = 8', effSkillLv('정밀타격', 0, false, '골든글러브', 2, '타자', [], GG_awk(g(), 2)), 8);
+  eq('자동 레벨 — 다른 칸은 6', effSkillLv('정밀타격', 0, false, '골든글러브', 1, '타자', [], GG_awk(g(), 1)), 6);
+  eq('수동 레벨은 그대로 (게임 최종 레벨)', effSkillLv('정밀타격', 8, true, '골든글러브', 2, '타자', [], GG_awk(g(), 2)), 8);
+  eq('레벨 상한은 그대로 (국대 전용 6)', effSkillLv('황금세대', 0, false, '골든글러브', 2, '타자', [], 2), 6);
+  const gb = g({ subPosition: '1B', power: 80, accuracy: 80, eye: 70, patience: 60, launchAngle: 0, hand: '우', sLvManual: false, skill2: '정밀타격' });
+  const t2 = (pl) => calcBat(pl, lineupLu(pl), { p: 0, a: 0, e: 0, n: 0, ptSkills: [] }).total;
+  eq('calcBat — 12각 +2 칸이면 정밀타격 Lv8 − Lv6 만큼 오른다', Math.round((t2(gb) - t2(Object.assign({}, gb, { awkSlot: 0 }))) * 100) / 100,
+    Math.round((getSkillScore('정밀타격', 8, '타자') - getSkillScore('정밀타격', 6, '타자')) * 100) / 100);
 }
 
 console.log(`\n결과: ${pass} 통과 / ${fail} 실패\n`);

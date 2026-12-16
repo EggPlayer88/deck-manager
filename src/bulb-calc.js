@@ -35,6 +35,7 @@ export function makeBulb(api, gradeOf) {
     Object.keys(tbl).forEach(function (n) {
       if (!Array.isArray(tbl[n]) || !major[n] || !api.skillPickable(n, cat)) return;
       if (api.isNatOnlySkill(n, cat) || gradeOf(n, cat) === 0) return;              /* 국가대표 등급은 뺀다(확인 필요) */
+      if (gradeOf(n, cat) < 0) return;                                              /* 그림판 아이콘 · 등급이 아직 없는 새 스킬(연결 고리)은 아이콘을 넣을 때까지 뺀다 (2026-12-16) */
       if (!api.skillAllowedAt(n, cat, !!catcher) || !api.variantAllowed(n, cond)) return;
       var b = api.skillBaseName(n);
       if (BULB.onlySP[b] && cat !== "선발") return;
