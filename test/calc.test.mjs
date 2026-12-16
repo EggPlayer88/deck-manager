@@ -4819,7 +4819,7 @@ __setScoreVer('v11');
   eq('골글 특훈 4회 0.1% 배분 = 국대 (선발 · 불펜)', ['pit', 'rp'].every((r) => PS_SPEC[r + '_골든글러브'].join() === PS_SPEC[r + '_국가대표'].join()) ? 1 : 0, 1);
   eq('골글 특훈 분포 가운데 = 국대 (표본 차 0.15 안)', ['bat', 'pit', 'rp'].every((r) => Math.abs(PREBUILT_DIST['spec_' + r + '_골든글러브'][500] - PREBUILT_DIST['spec_' + r + '_국가대표'][500]) <= 0.15) ? 1 : 0, 1);
   eq('골글 특훈 기본값(4회 × 파워) 아래는 분포에 없다', PREBUILT_DIST['spec_bat_골든글러브'][0] >= 4 ? 1 : 0, 1);
-  /* 12각 스킬 +2 — 고른 칸, 자동 레벨에만 */
+  /* 12각 스킬 +2 — 고른 칸, 자동 · 직접 지정 레벨 모두(12-16 사용자 제보로 바꿈) */
   const g = (extra) => Object.assign({ role: '타자', cardType: '골든글러브', enhance: '12각성', awkSlot: 2 }, extra || {});
   eq('12각 고른 칸 +2', GG_awk(g(), 2), 2);
   eq('다른 칸은 0', GG_awk(g(), 1), 0);
@@ -4827,11 +4827,17 @@ __setScoreVer('v11');
   eq('골글이 아니면 0', GG_awk(g({ cardType: '시그니처' }), 2), 0);
   eq('자동 레벨 — 골글 6 + 2 = 8', effSkillLv('정밀타격', 0, false, '골든글러브', 2, '타자', [], GG_awk(g(), 2)), 8);
   eq('자동 레벨 — 다른 칸은 6', effSkillLv('정밀타격', 0, false, '골든글러브', 1, '타자', [], GG_awk(g(), 1)), 6);
-  eq('수동 레벨은 그대로 (게임 최종 레벨)', effSkillLv('정밀타격', 8, true, '골든글러브', 2, '타자', [], GG_awk(g(), 2)), 8);
+  eq('수동 레벨에도 +2 (각성 전 6 → 8)', effSkillLv('정밀타격', 6, true, '골든글러브', 2, '타자', [], GG_awk(g(), 2)), 8);
+  eq('수동 — 다른 칸은 그대로', effSkillLv('정밀타격', 6, true, '골든글러브', 1, '타자', [], GG_awk(g(), 1)), 6);
+  eq('수동 — 상한 10 은 넘지 않음', effSkillLv('정밀타격', 10, true, '골든글러브', 2, '타자', [], GG_awk(g(), 2)), 10);
+  eq('수동인데 레벨이 비면 스킬 없음(+2 도 없음)', effSkillLv('정밀타격', 0, true, '골든글러브', 2, '타자', [], GG_awk(g(), 2)), 0);
   eq('레벨 상한은 그대로 (국대 전용 6)', effSkillLv('황금세대', 0, false, '골든글러브', 2, '타자', [], 2), 6);
   const gb = g({ subPosition: '1B', power: 80, accuracy: 80, eye: 70, patience: 60, launchAngle: 0, hand: '우', sLvManual: false, skill2: '정밀타격' });
   const t2 = (pl) => calcBat(pl, lineupLu(pl), { p: 0, a: 0, e: 0, n: 0, ptSkills: [] }).total;
   eq('calcBat — 12각 +2 칸이면 정밀타격 Lv8 − Lv6 만큼 오른다', Math.round((t2(gb) - t2(Object.assign({}, gb, { awkSlot: 0 }))) * 100) / 100,
+    Math.round((getSkillScore('정밀타격', 8, '타자') - getSkillScore('정밀타격', 6, '타자')) * 100) / 100);
+  const gbm = Object.assign({}, gb, { sLvManual: true, s2Lv: 6 });   /* 예전 선수 · 시트로 넣은 선수 = 직접 지정 */
+  eq('calcBat — 직접 지정 레벨이어도 12각 +2 칸이면 오른다', Math.round((t2(gbm) - t2(Object.assign({}, gbm, { awkSlot: 0 }))) * 100) / 100,
     Math.round((getSkillScore('정밀타격', 8, '타자') - getSkillScore('정밀타격', 6, '타자')) * 100) / 100);
 }
 

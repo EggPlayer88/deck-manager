@@ -1145,8 +1145,8 @@ function DhNote(p) {
   </div>);
 }
 
-/* 골든글러브 12각성 — 각성 스킬 +2 를 받은 칸 고르기 (2026-12-16). 수동 레벨이면 그 칸에 +2 된 레벨을 직접 넣는다 */
-var AWK_SLOT_TIP = "12각성 각성 스킬 — 레벨 +2 를 받은 스킬 칸(게임에서는 무작위). 자동 레벨에 +2 를 더해요. 레벨을 직접 넣었다면 그 칸에 +2 된 레벨을 넣어 주세요";
+/* 골든글러브 12각성 — 각성 스킬 +2 를 받은 칸 고르기 (2026-12-16). 자동 · 직접 지정 레벨 모두에 +2 (직접 넣는 레벨은 각성 전 값) */
+var AWK_SLOT_TIP = "12각성 각성 스킬 — 레벨 +2 를 받은 스킬 칸(게임에서는 무작위). 고른 칸 레벨에 +2 를 더해요(직접 넣은 레벨에도). 레벨을 직접 넣는다면 +2 전 레벨로 넣어 주세요";
 function AwkSlotSel(p) {
   var pl = p.pl; if (!pl || pl.cardType !== "골든글러브" || pl.enhance !== "12각성") return null;
   return (<div><div title={AWK_SLOT_TIP} style={{ fontSize: p.fs || 13, color: "var(--td)", marginBottom: p.mb === undefined ? 2 : p.mb }}>{"각성+2"}</div>
@@ -1307,7 +1307,8 @@ function normPlayerList(list){ return Array.isArray(list) ? list.map(normPlayerS
    포지션 특훈 스킬 보너스는 그 위에 얹힌다 — 카드 속성이 아니라 배치에 따른
    효과라서 수동·자동 어느 쪽이든 똑같이 적용된다. */
 /* 골든글러브 각성 12레벨 — 고른 스킬 칸 레벨 +2 (V.5.08.00 · 2026-12-16 사용자). 게임은 무작위 칸, 사이트는 사용자가 고른 칸(pl.awkSlot 1 ~ 3).
-   자동 레벨에만 더한다 — 직접 넣은 레벨(수동)은 게임 화면에 보이는 최종 레벨을 넣는 값이라 다시 더하지 않는다 */
+   자동 · 직접 넣은 레벨(수동) 모두에 더한다 — 포지션 특훈 보너스와 같은 방식, 직접 넣는 레벨은 각성 보너스 전 값
+   (처음엔 자동에만 더했으나 예전 선수 · 시트로 넣은 선수가 모두 수동이라 눌러도 안 오름 — 12-16 사용자 제보로 바꿈) */
 var AWK_SKILL_BONUS = 2;
 function awkLv(pl, k) { return pl && pl.cardType === "골든글러브" && pl.enhance === "12각성" && Number(pl.awkSlot) === k ? AWK_SKILL_BONUS : 0; }
 function effSkillLv(name, storedLv, manual, cardType, num, cat, ptSkills, awk){
@@ -1316,7 +1317,7 @@ function effSkillLv(name, storedLv, manual, cardType, num, cat, ptSkills, awk){
     ? (storedLv || 0)
     : ((CARD_SKILL_BASE_LV[cardType] || DEFAULT_SKILL_BASE_LV)[num-1] || 5);
   if(!base) return 0;   /* 수동인데 레벨을 안 넣었으면 스킬 없는 것으로 본다 */
-  base += ptSkillCount(ptSkills, name) + (manual ? 0 : (awk || 0));
+  base += ptSkillCount(ptSkills, name) + (awk || 0);
   var mx = maxSkillLv(name, cat);
   return mx ? Math.min(base, mx) : base;
 }
@@ -8034,6 +8035,8 @@ function LineupPage(p) {
           {[0,5,6,7,8,9,10].filter(function(v) { return v === 0 || !lvCap || v <= lvCap; })
             .map(function(v) { return (<option key={v} value={v} style={{background:"#1e293b",color:v===0?"#94a3b8":c}}>{v === 0 ? "-" : "Lv" + v}</option>); })}
         </select>
+        {awkLv(pl, num) > 0 && (<span title={"12각성 각성 스킬 +" + awkLv(pl, num) + " — 점수에는 이 칸 레벨에 +" + awkLv(pl, num) + " 해서 들어가요"}
+          style={{ fontSize: 10, fontWeight: 800, color: "#FFA726", whiteSpace: "nowrap" }}>{"+" + awkLv(pl, num)}</span>)}
       </div>
     );
   };
@@ -12393,7 +12396,8 @@ function MyPlayersPage(p) {
     var cat = getSkillCat(pl);
     var pts = ptSkillsFor(pl);
     var isManual = isLvManual(pl);
-    var autoLv = autoSkillLv(pl[nf], cardLvType(pl), num, cat, pts);
+    var awkB = awkLv(pl, num);
+    var autoLv = effSkillLv(pl[nf], 0, false, cardLvType(pl), num, cat, pts, awkB);   /* '자동 N' — 특훈 · 12각 각성 보너스까지 */
     /* 보너스 적용 전 레벨과 적용 후 레벨 — 차이가 나면 화면에 표시한다 */
     var baseLv = isManual ? (pl[lf] || 0) : autoSkillLv(pl[nf], cardLvType(pl), num, cat, []);
     var effLv = effSkillLv(pl[nf], pl[lf], isManual, cardLvType(pl), num, cat, pts, awkLv(pl, num));
@@ -12437,7 +12441,7 @@ function MyPlayersPage(p) {
             if (!isManual) {
               /* 수동으로 넘어가는 순간 현재 자동값을 세 칸 모두 고정해 값이 튀지 않게 한다 */
               var o = { sLvManual: true };
-              [1,2,3].forEach(function(k){ o["s" + k + "Lv"] = effSkillLv(pl["skill" + k], 0, false, cardLvType(pl), k, cat, pts, awkLv(pl, k)); });
+              [1,2,3].forEach(function(k){ o["s" + k + "Lv"] = effSkillLv(pl["skill" + k], 0, false, cardLvType(pl), k, cat, pts, 0); });   /* 각성 +2 는 수동에도 따로 더하니 빼고 고정 */
               o[lf] = parseInt(v);
               updMany(pl.id, o);
             } else { upd(pl.id, lf, parseInt(v)); }
@@ -12447,7 +12451,7 @@ function MyPlayersPage(p) {
           {[0,5,6,7,8,9,10].filter(function(v) { return v === 0 || !skLvCap || v <= skLvCap; })
             .map(function(v) { return (<option key={v} value={String(v)}>{v === 0 ? "-" : "Lv" + v}</option>); })}
         </select>
-        {ptApplied && (<span title={"포지션 특훈 스킬 보너스 +1 → Lv" + effLv}
+        {ptApplied && (<span title={[ptSkillCount(pts, pl[nf]) ? "포지션 특훈 스킬 보너스 +" + ptSkillCount(pts, pl[nf]) : "", awkB ? "12각성 각성 스킬 +" + awkB : ""].filter(Boolean).join(" · ") + " → Lv" + effLv}
           style={{ fontSize: 10, fontWeight: 800, color: "#FFA726", whiteSpace: "nowrap" }}>{"→" + effLv}</span>)}
       </div>
     );

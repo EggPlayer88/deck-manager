@@ -1072,7 +1072,8 @@ function normPlayerSkills(pl){
 }
 function normPlayerList(list){ return Array.isArray(list) ? list.map(normPlayerSkills) : list; }
 /* 골든글러브 각성 12레벨 — 고른 스킬 칸 레벨 +2 (V.5.08.00 · 2026-12-16 사용자). 게임은 무작위 칸, 사이트는 사용자가 고른 칸(pl.awkSlot 1 ~ 3).
-   자동 레벨에만 더한다 — 직접 넣은 레벨(수동)은 게임 화면에 보이는 최종 레벨을 넣는 값이라 다시 더하지 않는다 */
+   자동 · 직접 넣은 레벨(수동) 모두에 더한다 — 포지션 특훈 보너스와 같은 방식, 직접 넣는 레벨은 각성 보너스 전 값
+   (처음엔 자동에만 더했으나 예전 선수 · 시트로 넣은 선수가 모두 수동이라 눌러도 안 오름 — 12-16 사용자 제보로 바꿈) */
 var AWK_SKILL_BONUS = 2;
 function awkLv(pl, k) { return pl && pl.cardType === "골든글러브" && pl.enhance === "12각성" && Number(pl.awkSlot) === k ? AWK_SKILL_BONUS : 0; }
 function effSkillLv(name, storedLv, manual, cardType, num, cat, ptSkills, awk){
@@ -1081,7 +1082,7 @@ function effSkillLv(name, storedLv, manual, cardType, num, cat, ptSkills, awk){
     ? (storedLv || 0)
     : ((CARD_SKILL_BASE_LV[cardType] || DEFAULT_SKILL_BASE_LV)[num-1] || 5);
   if(!base) return 0;   /* 수동인데 레벨을 안 넣었으면 스킬 없는 것으로 본다 */
-  base += ptSkillCount(ptSkills, name) + (manual ? 0 : (awk || 0));
+  base += ptSkillCount(ptSkills, name) + (awk || 0);
   var mx = maxSkillLv(name, cat);
   return mx ? Math.min(base, mx) : base;
 }
