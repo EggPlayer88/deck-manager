@@ -1251,6 +1251,9 @@ function ptSkillCount(ptSkills, name){
   return n > PT_MAX_SAME ? PT_MAX_SAME : n;
 }
 function hasPtSkill(ptSkills, name){ return ptSkillCount(ptSkills, name) > 0; }
+/* 그 자리 포지션 특훈 스킬 목록 — 라인업 점수(calcSDBonus 의 ptSkillList)와 같은 값.
+   데이터센터 in100 '내 덱 비교' · 스킬점수표 '내 라인업'도 이것으로 유효 레벨을 센다 (2026-12-17 고객센터 03ac16fc) */
+function slotPts(sd, slot){ return ((sd && sd["pts_" + slot]) || []).filter(function(x){ return !!x; }); }
 
 function autoSkillLv(name, cardType, num, cat, ptSkills){
   if(!name) return 0;
@@ -13547,17 +13550,17 @@ function DataCenterPage(p) {
       if (!/^(C|1B|2B|3B|SS|LF|CF|RF|DH|SP[1-5]|RP[1-8]|CP)$/.test(sl)) return;
       var x = byId[lineupMap[sl]]; if (!x) return;
       var cat = /^SP/.test(sl) ? "선발" : /^RP/.test(sl) ? "중계" : sl === "CP" ? "마무리" : "타자";
-      var mn = isLvManual(x), lt = cardLvType(x);
+      var mn = isLvManual(x), lt = cardLvType(x), pts = slotPts(sdState, sl);
       [[x.skill1, x.s1Lv], [x.skill2, x.s2Lv], [x.skill3, x.s3Lv]].forEach(function(q, i){
         if (!q[0]) return;
         var k = skillTableKey(q[0], cat); if (!k || !out[k.cat]) return;
-        var lv = effSkillLv(q[0], q[1], mn, lt, i + 1, cat, [], awkLv(x, i + 1)); if (!(lv >= 5)) return;
+        var lv = effSkillLv(q[0], q[1], mn, lt, i + 1, cat, pts, awkLv(x, i + 1)); if (!(lv >= 5)) return;
         var nk = String(k.key).replace(/\s+/g, "");
         (out[k.cat][nk] = out[k.cat][nk] || []).push({ slot: sl, lv: Math.min(10, lv), nm: x.name || "" });
       });
     });
     return out;
-  }, [dcTab, hasSkp, players, lineupMap]);
+  }, [dcTab, hasSkp, players, lineupMap, sdState]);
   React.useEffect(function(){ if (dcTab === "top" && p.onIn100Seen) p.onIn100Seen(); }, [dcTab]);
   /* in100 — 내 덱(자리 → 도감 id) · 가진 카드 · 카드 표기 도구 */
   var in100Tools = React.useMemo(function(){ return { card: findCard, PlayerCard: PlayerCard, photo: getPhotoUrl, logo: function(tm){ return getTeamLogoUrl(tm, 1); }, ctColor: CARD_COLORS, sdRows: SD_ROWS, sdPick: sdPick }; }, []);
@@ -13582,10 +13585,13 @@ function DataCenterPage(p) {
       if (!/^(C|1B|2B|3B|SS|LF|CF|RF|DH|SP[1-5]|RP[1-8]|CP)$/.test(sl)) return;
       var x = byId[lineupMap[sl]]; if (!x || !x.dbId) return;
       slots[sl] = canonCardId(x.dbId);
-      /* 내 카드 스킬 점수 — 라인업과 같은 계산(유효 레벨 · 보직 표). in100 쪽은 화면 레벨 그대로 같은 표에서 셌다 */
+      /* 내 카드 스킬 점수 — 라인업과 같은 계산(유효 레벨 · 보직 표). in100 쪽은 화면 레벨 그대로 같은 표에서 셌다.
+         유효 레벨엔 그 자리 포지션 특훈 스킬 보너스(+1)도 넣는다 — 라인업 calcBat · calcPit 과 같은 sdState["pts_" + 자리].
+         예전엔 빈 목록을 넘겨 내 카드만 보너스가 빠졌다(게임 화면 레벨 = 보너스 들어간 값인 in100 과 어긋남 — 2026-12-17 고객센터 03ac16fc).
+         타자는 전업 지명타자도 라인업처럼 그 자리 줄로(dhSkillName) */
       var cat = /^SP/.test(sl) ? "선발" : /^RP/.test(sl) ? "중계" : sl === "CP" ? "마무리" : "타자";
-      var mn = isLvManual(x), lt = cardLvType(x), ss = 0;
-      [[x.skill1, x.s1Lv], [x.skill2, x.s2Lv], [x.skill3, x.s3Lv]].forEach(function (q, i) { if (q[0]) ss += getSkillScore(q[0], effSkillLv(q[0], q[1], mn, lt, i + 1, cat, [], awkLv(x, i + 1)), cat); });
+      var mn = isLvManual(x), lt = cardLvType(x), ss = 0, pts = slotPts(sdState, sl);
+      [[x.skill1, x.s1Lv], [x.skill2, x.s2Lv], [x.skill3, x.s3Lv]].forEach(function (q, i) { if (q[0]) ss += getSkillScore(cat === "타자" ? dhSkillName(q[0], x, sl) : q[0], effSkillLv(q[0], q[1], mn, lt, i + 1, cat, pts, awkLv(x, i + 1)), cat); });
       cards[sl] = { id: slots[sl], sk: [base(x.skill1), base(x.skill2), base(x.skill3)], lv: [x.s1Lv || 0, x.s2Lv || 0, x.s3Lv || 0], ss: (x.skill1 || x.skill2 || x.skill3) ? Math.round(ss * 10) / 10 : null };
       /* 내 카드 훈재분 · 특훈 — 훈재분 계산기 · 라인업 분석과 같은 식 (훈련을 안 넣었으면 비움) */
       var trIn = x.role === "타자" ? (x.trainP || x.trainA || x.trainE || x.trainN) : (x.trainC || x.trainS || x.trainCtl || x.trainVel);
@@ -13605,7 +13611,7 @@ function DataCenterPage(p) {
     });
     var own = {}; players.forEach(function(x){ if (x && x.dbId) own[canonCardId(x.dbId)] = 1; });
     return { slots: slots, own: own, cards: cards };
-  }, [players, lineupMap]);
+  }, [players, lineupMap, sdState]);
 
   return (
     <div style={{padding:mob?12:18,maxWidth:dcTab==="top"?1180:(dcTab==="skp"||dcTab==="sktable")?1060:800,paddingBottom:mob?PAGE_BOTTOM:18}}>
