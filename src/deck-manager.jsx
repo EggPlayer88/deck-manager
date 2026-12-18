@@ -13623,7 +13623,7 @@ function DataCenterPage(p) {
         })}
       </div>
       {dcTab==="analysis" && <LineupAnalysis mobile={mob} players={players} lineupMap={lineupMap} skills={skills} sdState={sdState} isAdmin={p.isAdmin} />}
-      {dcTab==="skill" && <SkillCalculator mobile={mob} skills={skills} />}
+      {dcTab==="skill" && <SkillCalculator mobile={mob} skills={skills} players={players} lineupMap={lineupMap} />}
       {dcTab==="train" && <TrainSimulator mobile={mob} skills={skills} />}
       {dcTab==="sktable" && (<LazyGuard name="스킬점수표" guest={p.guest}><React.Suspense fallback={<div style={{background:"var(--card)",borderRadius:12,border:"1px solid var(--bd)",padding:"36px 20px",textAlign:"center",color:"var(--td)",fontSize:13}}>{"스킬점수표를 여는 중…"}</div>}>
         <SkillTablePage mobile={mob} table={SKILLS_V11} mine={skMine} /></React.Suspense></LazyGuard>)}
@@ -15305,30 +15305,118 @@ function SkillCalculator(p) {
     setResult(null);
   };
 
-  /* 미리 구운 분포에서 조회한다 — 누를 때마다 답이 달라지지 않는다 */
-  var runSim = function() {
-    var hand = pos === "타자" ? batHand : pitHand;
-    var key = skillDistHave(PREBUILT_SKILL_DIST, skillDistKey(cat, cardType, hand, isCatcher, isDHCard));
+  /* 미리 구운 분포에서 조회한다 — 누를 때마다 답이 달라지지 않는다.
+     c = { cat, cardType, hand, isCatcher, isDH } · list = 스킬 세 칸. '지금 스킬'(불러온 내 선수)도 같은 길로 센다 */
+  var r2c = function (v) { return Math.round(v * 100) / 100; };
+  var evalSk = function (c, list) {
+    var key = skillDistHave(PREBUILT_SKILL_DIST, skillDistKey(c.cat, c.cardType, c.hand, c.isCatcher, c.isDH));
     /* 미리 구운 분포만 쓴다. 그 자리에서 만들면 누를 때마다 답이 달라진다 —
        스킬표를 손대면 data/genskill.mjs 로 다시 구워 PREBUILT_SKILL_DIST 에 박는다. */
     var arr = PREBUILT_SKILL_DIST[key];
-    if (!arr || !arr.length) { alert("이 조건(" + key + ")의 분포가 아직 없습니다. 관리자에게 알려주세요."); return; }
-    var lvs = DEFAULT_LV[cardType] || [6,5,5];
-    var fixedFirst = (cardType === "임팩트" || cardType === "올스타" || cardType === "올스타25");
+    if (!arr || !arr.length) return { key: key, none: true };
+    var sc = function (nm, lv) { return getSkillScore(nm, lv, c.cat, true); };
+    var full = list.reduce(function (a, s) { return a + sc(s.name, s.lv); }, 0);
+    var lvs = DEFAULT_LV[c.cardType] || [6,5,5];
+    var fixedFirst = (c.cardType === "임팩트" || c.cardType === "올스타" || c.cardType === "올스타25");
     /* 고정형은 1옵션을 뺀 2·3옵션 합으로 비교한다 */
-    var cmpScore = fixedFirst
-      ? skillScore(sks[1].name, lvs[1]) + skillScore(sks[2].name, lvs[2])
-      : myScore;
-    setResult({
-      pct: pctFromDist(arr, cmpScore, PREBUILT_SKILL_TAIL[key]),
-      myScore: Math.round(cmpScore * 100) / 100,
-      fullScore: Math.round(myScore * 100) / 100,
-      fixedFirst: fixedFirst,
-      fixedScore: fixedFirst ? Math.round(skillScore(sks[0].name, lvs[0]) * 100) / 100 : 0,
-      hist: histFromDist(arr, 20),
-      avg: arr[Math.floor(arr.length / 2)],
-    });
+    var cmpScore = fixedFirst ? sc(list[1].name, lvs[1]) + sc(list[2].name, lvs[2]) : full;
+    return { key: key, pct: pctFromDist(arr, cmpScore, PREBUILT_SKILL_TAIL[key]), myScore: r2c(cmpScore), fullScore: r2c(full),
+      fixedFirst: fixedFirst, fixedScore: fixedFirst ? r2c(sc(list[0].name, lvs[0])) : 0, hist: histFromDist(arr, 20), avg: arr[Math.floor(arr.length / 2)] };
   };
+  var curCond = { cat: cat, cardType: cardType, hand: pos === "타자" ? batHand : pitHand, isCatcher: isCatcher, isDH: isDHCard };
+  var runSim = function() {
+    var r = evalSk(curCond, sks);
+    if (r.none) { alert("이 조건(" + r.key + ")의 분포가 아직 없습니다. 관리자에게 알려주세요."); return; }
+    setResult(r);
+  };
+
+  /* ── 📥 내 선수 불러오기 · 지금 스킬과 견주기 (2026-12-17 고객센터 563473f4 '고스변 돌릴 때 기존 선수 원점수랑 바로 비교') ──
+     내 선수를 고르면 카드 종류 · 포지션(라인업 자리, 없으면 역할) · 손 · 포수/지명 · 스킬 세 칸과 카드 레벨을 채우고 그 값을 '지금'으로 기억한다.
+     레벨은 카드 레벨(강화 · 각성 · 직접 지정) — 포지션 특훈 보너스 · 자리 보정은 빼서 라인업 스킬 점수와 다를 수 있다.
+     새 스킬로 바꿔 계산하면 지금 ↔ 새 점수 · 상위 % 를 같이 보인다. 불러오지 않으면 예전 계산기 그대로 */
+  var myPlayers = p.players || [], myLm = p.lineupMap || {};
+  var _pk = React.useState(false); var pickOpen = _pk[0]; var setPickOpen = _pk[1];
+  var _pq = React.useState(""); var pq = _pq[0]; var setPq = _pq[1];
+  var _base = React.useState(null); var base = _base[0]; var setBase = _base[1];
+  var SLOT_SEQ = BAT_SLOTS.concat(SP_SLOTS, ["RP1","RP2","RP3","RP4","RP5","RP6","RP7","RP8","CP"]);
+  var pickRows = React.useMemo(function () {
+    var slotOf = {};
+    SLOT_SEQ.forEach(function (sl) { var id = myLm[sl]; if (id && !slotOf[id]) slotOf[id] = sl; });
+    return myPlayers.filter(function (x) { return x && x.id && (x.skill1 || x.skill2 || x.skill3); }).map(function (x) {
+      var m = mergePl(x) || x; return { id: x.id, m: m, slot: slotOf[x.id] || "", ct: cardLvType(m) };
+    }).filter(function (r) { return CARD_TYPES_SC.indexOf(r.ct) >= 0; }).sort(function (a, b) {
+      var ia = a.slot ? SLOT_SEQ.indexOf(a.slot) : 99, ib = b.slot ? SLOT_SEQ.indexOf(b.slot) : 99;
+      return ia - ib || String(a.m.name || "").localeCompare(String(b.m.name || ""));
+    });
+  }, [myPlayers, myLm]);
+  var ctShort = { "골든글러브": "골글", "시그니처": "시그", "임팩트": "임팩", "국가대표": "국대", "라이브": "라이브", "올스타": "올스타", "올스타25": "올스타25" };
+  var cardTag = function (m) { var ct = cardLvType(m); return (ctShort[ct] || ct) + (ct === "임팩트" && m.impactType ? " " + m.impactType : m.year && ct !== "올스타25" ? " " + String(m.year).slice(-2) : ""); };
+  var loadPl = function (row) {
+    var x = row.m, sl = row.slot, ct = row.ct, isBat = x.role === "타자";
+    var ps = isBat ? "타자" : /^SP/.test(sl) ? "선발" : /^RP/.test(sl) ? "중계" : sl === "CP" ? "마무리" : (x.position === "선발" || x.position === "마무리" ? x.position : "중계");
+    var hd = isBat ? (x.hand === "좌" || x.hand === "양" ? x.hand : "우") : (x.hand === "좌" ? "좌" : "우");
+    var c = { cat: ps, cardType: ct, hand: hd, isCatcher: isBat && (sl ? sl === "C" : x.subPosition === "C"), isDH: isBat && x.subPosition === "DH" };
+    var mn = isLvManual(x), dl = DEFAULT_LV[ct] || [6,5,5];
+    var list = [1,2,3].map(function (k) {
+      var nm = x["skill" + k] || "", lv = nm ? effSkillLv(nm, x["s" + k + "Lv"], mn, ct, k, ps, [], awkLv(x, k)) : dl[k - 1];
+      return { name: nm, lv: Math.max(5, Math.min(10, lv || dl[k - 1])), locked: false };
+    });
+    setCardType(ct); setPos(ps); if (isBat) setBatHand(hd); else setPitHand(hd); setIsCatcher(c.isCatcher); setIsDHCard(c.isDH); setSks(list); setScTab("manual");
+    var r = evalSk(c, list);
+    setBase(r.none ? null : { id: row.id, name: x.name || "", slot: sl, tag: cardTag(x), sks: list, cond: c, r: r });
+    setResult(r.none ? null : Object.assign({ isBase: true }, r));
+    setPickOpen(false); setPq("");
+  };
+  var restoreBase = function () {
+    if (!base) return; var c = base.cond;
+    setCardType(c.cardType); setPos(c.cat); if (c.cat === "타자") setBatHand(c.hand); else setPitHand(c.hand); setIsCatcher(c.isCatcher); setIsDHCard(c.isDH);
+    setSks(base.sks); setResult(Object.assign({ isBase: true }, base.r));
+  };
+  /* 지금 ↔ 새 — 같은 조건(분포)일 때만 견준다 */
+  var cmpOn = !!(base && result && !result.isBase && result.key === base.r.key);
+  var sameAsBase = cmpOn && base.sks.every(function (s, i) { return s.name === sks[i].name && s.lv === sks[i].lv; });
+  var condOff = !!(base && result && !result.isBase && result.key !== base.r.key);
+  var dScore = cmpOn ? r2c(result.myScore - base.r.myScore) : 0;
+  var sgn = function (v, d) { return (v > 0 ? "+" : v < 0 ? "−" : "±") + Math.abs(v).toFixed(d == null ? 1 : d); };
+  var pctCol = function (pc) { return pc <= 10 ? "#4ade80" : pc <= 30 ? "#FFD54F" : "var(--t1)"; };
+  var BASE_COL = "#4FC3F7";
+  var skLine = function (list) { return list.filter(function (s) { return s.name; }).map(function (s) { return s.name.replace(/\(.*?\)/g, "").trim() + " " + s.lv; }).join(" · "); };
+  var basisNote = (<span title={"불러온 선수의 카드 스킬 레벨로 센 점수예요. 포지션 특훈 보너스 · 자리(포수 · 지명) 보정 · 팀 버프 넣는 방식이 라인업과 달라, 라인업 화면의 스킬 점수와 다를 수 있어요"}
+    style={{ fontSize: 11, color: "var(--td)", cursor: "help" }}>{"카드 레벨 기준 · 포특 보너스 전(라인업 점수와 다를 수 있음)"}</span>);
+  var pickBtn = { padding: "7px 12px", fontSize: 13, fontWeight: 800, borderRadius: 8, cursor: "pointer", background: "var(--inner)", border: "1px solid var(--bd)", color: "var(--t1)", fontFamily: "inherit" };
+  var qq = String(pq || "").replace(/\s+/g, "").toLowerCase();
+  var shownRows = pickRows.filter(function (r) { return !qq || String(r.m.name || "").replace(/\s+/g, "").toLowerCase().indexOf(qq) >= 0; });
+  var picker = (<div style={{ position: "relative" }}>
+    <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+      <button type="button" aria-expanded={pickOpen} onClick={function () { setPickOpen(!pickOpen); }} style={Object.assign({}, pickBtn, { borderColor: pickOpen ? "var(--acc)" : "var(--bd)", color: pickOpen ? "var(--acc)" : "var(--t1)" })}
+        title="내 선수의 카드 종류 · 포지션 · 손 · 스킬을 그대로 불러와, 지금 스킬과 새로 돌린 스킬을 견줘요">{"📥 내 선수"}</button>
+      {base ? (<span style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "4px 6px 4px 10px", borderRadius: 16, background: "rgba(79,195,247,0.10)", border: "1px solid rgba(79,195,247,0.35)", fontSize: 12.5, minWidth: 0 }}>
+        <b style={{ color: BASE_COL }}>{base.name}</b><span style={{ color: "var(--t2)" }}>{(base.slot ? base.slot + " · " : "") + base.tag}</span>
+        <button type="button" aria-label="불러온 선수 지우기" title="불러온 선수 지우기 — 계산기 값은 그대로" onClick={function () { setBase(null); if (result && result.isBase) setResult(Object.assign({}, result, { isBase: false })); }}
+          style={{ width: 20, height: 20, borderRadius: 10, border: "none", background: "transparent", color: "var(--td)", cursor: "pointer", fontSize: 12, padding: 0 }}>{"✕"}</button></span>)
+        : (<span style={{ fontSize: 12, color: "var(--td)" }}>{"불러오면 지금 스킬과 바로 견줘요"}</span>)}
+      {base && (<button type="button" onClick={restoreBase} title="불러온 선수의 지금 스킬로 되돌려요" style={Object.assign({}, pickBtn, { marginLeft: "auto", padding: "5px 10px", fontSize: 12, fontWeight: 700, color: BASE_COL })}>{"↺ 지금 스킬"}</button>)}
+    </div>
+    {pickOpen && (<div style={{ position: "absolute", top: "100%", left: 0, zIndex: 40, marginTop: 6, width: mob ? "100%" : 380, background: "var(--bg)", border: "1px solid var(--bd)", borderRadius: 10, boxShadow: "0 10px 28px rgba(0,0,0,0.55)", overflow: "hidden" }}>
+      <div style={{ padding: 8, borderBottom: "1px solid var(--bd)" }}>
+        <input autoFocus value={pq} onChange={function (e) { setPq(e.target.value); }} placeholder="선수 이름" aria-label="불러올 선수 찾기"
+          style={{ width: "100%", boxSizing: "border-box", padding: "7px 10px", fontSize: 16, background: "var(--inner)", border: "1px solid var(--bd)", borderRadius: 6, color: "var(--t1)" }} />
+      </div>
+      <div style={{ maxHeight: mob ? "50vh" : 340, overflowY: "auto" }}>
+        {!shownRows.length && (<div style={{ padding: 14, fontSize: 12.5, color: "var(--td)" }}>{pickRows.length ? "찾는 선수가 없어요" : "스킬을 넣은 내 선수가 없어요"}</div>)}
+        {shownRows.map(function (r, i) {
+          var head = i === 0 || (!!shownRows[i - 1].slot) !== (!!r.slot) ? (r.slot ? "라인업" : "그 밖의 내 선수") : null;
+          return (<React.Fragment key={r.id}>
+            {head && <div style={{ padding: "6px 12px 3px", fontSize: 10.5, fontWeight: 800, color: "var(--td)", background: "var(--inner)" }}>{head}</div>}
+            <button type="button" onClick={function () { loadPl(r); }} style={{ display: "flex", alignItems: "center", gap: 8, width: "100%", padding: "8px 12px", background: base && base.id === r.id ? "var(--ta)" : "transparent", border: "none", borderBottom: "1px solid var(--bd)", cursor: "pointer", textAlign: "left", fontFamily: "inherit", color: "var(--t1)" }}>
+              <span style={{ width: 30, flexShrink: 0, fontSize: 11, fontFamily: "var(--m)", color: "var(--td)" }}>{r.slot || "—"}</span>
+              <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: 13, fontWeight: 700 }}>{r.m.name}<span style={{ fontWeight: 400, color: "var(--t2)", fontSize: 11.5 }}>{" · " + cardTag(r.m)}</span></span>
+              <span style={{ flexShrink: 0, fontSize: 11, color: "var(--td)", maxWidth: mob ? 110 : 150, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{[r.m.skill1, r.m.skill2, r.m.skill3].filter(Boolean).map(function (n) { return String(n).replace(/\(.*?\)/g, "").trim(); }).join(" · ")}</span>
+            </button></React.Fragment>);
+        })}
+      </div>
+    </div>)}
+  </div>);
 
   var cardColor = {"골든글러브":"#D4AF37","시그니처":"#E91E63","임팩트":"#4CAF50","국가대표":"#2196F3","라이브":"#FF9800","올스타":"#9C27B0","올스타25":"#9C27B0"};
 
@@ -15357,6 +15445,8 @@ function SkillCalculator(p) {
         }}
       />}
       {scTab==="manual" && (<>
+      {/* 📥 내 선수 불러오기 (2026-12-17 고객센터 563473f4) */}
+      {picker}
       {/* 카드종류 + 포지션 선택 */}
       <div style={{background:"var(--card)",borderRadius:12,border:"1px solid var(--bd)",padding:14}}>
         <div style={{fontSize:13,fontWeight:700,color:"var(--td)",marginBottom:8}}>{"카드 종류"}</div>
@@ -15441,10 +15531,31 @@ function SkillCalculator(p) {
       {/* 결과 */}
       {result && (
         <div style={{background:"var(--card)",borderRadius:12,border:"1px solid var(--bd)",padding:14}}>
-          <div style={{textAlign:"center",marginBottom:16}}>
-            <div style={{fontSize:15,color:"var(--td)",marginBottom:4}}>{"내 스킬 점수: "}<span style={{fontWeight:800,color:"var(--t1)",fontFamily:"var(--m)"}}>{result.myScore}</span>{" / 중간값: "}<span style={{fontWeight:700,color:"var(--td)",fontFamily:"var(--m)"}}>{result.avg}</span></div>
+          {/* 불러온 선수와 견줄 때 — 지금 ↔ 새 두 칸(사용자 12-18 B안) */}
+          {cmpOn && (<div style={{display:"grid",gridTemplateColumns:"minmax(0,1fr) auto minmax(0,1fr)",gap:mob?6:10,alignItems:"stretch",marginBottom:14}}>
+            {[["지금", base.sks, base.r, BASE_COL, "rgba(79,195,247,0.07)"], null, ["새", sks, result, "#FFD54F", "rgba(255,213,79,0.07)"]].map(function (c, ci) {
+              if (!c) return (<div key="mid" style={{display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:2,minWidth:mob?44:60}}>
+                <span style={{fontSize:mob?15:18,color:"var(--td)"}}>{"→"}</span>
+                <span style={{fontSize:mob?13:15,fontWeight:900,fontFamily:"var(--m)",color:dScore>0.05?"#4ade80":dScore<-0.05?"#FF8A80":"var(--td)"}}>{sameAsBase?"같음":sgn(dScore)}</span>
+                {!sameAsBase && (function(){ var dp = r2c(result.pct - base.r.pct); return (<span title="상위 % 가 몇 %p 바뀌었나 (작을수록 좋음)" style={{fontSize:10.5,color:dp<0?"#4ade80":dp>0?"#FF8A80":"var(--td)",whiteSpace:"nowrap"}}>{dp<0?"▲ "+Math.abs(dp).toFixed(1)+"%p":dp>0?"▼ "+dp.toFixed(1)+"%p":"±0%p"}</span>); })()}
+              </div>);
+              return (<div key={ci} style={{background:c[4],border:"1px solid "+c[3]+"55",borderRadius:10,padding:mob?"8px 8px":"10px 12px",minWidth:0}}>
+                <div style={{fontSize:11.5,fontWeight:800,color:c[3],marginBottom:4}}>{c[0]==="지금"?"📌 지금":"🎲 새"}</div>
+                {c[1].map(function (s, k) { return (<div key={k} style={{fontSize:mob?11.5:12.5,color:s.name?"var(--t1)":"var(--td)",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis",lineHeight:1.5}}>{s.name?s.name.replace(/\(.*?\)/g,"").trim()+" "+s.lv:"—"}</div>); })}
+                <div style={{marginTop:6,display:"flex",alignItems:"baseline",gap:6,flexWrap:"wrap"}}>
+                  <span style={{fontSize:mob?17:20,fontWeight:900,fontFamily:"var(--m)",color:"var(--t1)"}}>{c[2].myScore}</span>
+                  <span style={{fontSize:mob?12:13,fontWeight:800,color:pctCol(c[2].pct)}}>{"상위 "+c[2].pct+"%"}</span>
+                </div>
+              </div>);
+            })}
+          </div>)}
+          {cmpOn && <div style={{textAlign:"center",marginTop:-6,marginBottom:10}}>{basisNote}</div>}
+          {!cmpOn && (<div style={{textAlign:"center",marginBottom:16}}>
+            <div style={{fontSize:15,color:"var(--td)",marginBottom:4}}>{(result.isBase?"지금 스킬 점수: ":"내 스킬 점수: ")}<span style={{fontWeight:800,color:"var(--t1)",fontFamily:"var(--m)"}}>{result.myScore}</span>{" / 중간값: "}<span style={{fontWeight:700,color:"var(--td)",fontFamily:"var(--m)"}}>{result.avg}</span></div>
             <div style={{fontSize:28,fontWeight:900,color:result.pct<=10?"#4ade80":result.pct<=30?"#FFD54F":"var(--t1)",fontFamily:"var(--h)"}}>{"상위 "+result.pct+"%"}</div>
+            {condOff && <div style={{fontSize:12,color:"var(--td)",margin:"4px 0"}}>{"카드 종류 · 포지션 · 손이 불러온 선수와 달라 지금 스킬과 견주지 않아요"}</div>}
             <div style={{fontSize:13,color:"var(--td)"}}>{result.fixedFirst?"2·3옵션 기준 · 20만 회로 미리 구운 분포":"20만 회로 미리 구운 분포"}</div>
+            {result.isBase && <div style={{fontSize:12,color:"var(--td)",marginTop:4}}>{"스킬을 바꿔 '🎯 확률 계산'을 누르면 지금과 견줘요"}</div>}
             {result.fixedFirst && (
               <div style={{fontSize:12,color:"var(--td)",marginTop:6,lineHeight:1.6}}>
                 {"1옵션은 고정할 수 있어 확률에서 제외했습니다."}<br/>
@@ -15452,21 +15563,24 @@ function SkillCalculator(p) {
                 {" 포함 총점 "}<span style={{color:"var(--t1)",fontWeight:800,fontFamily:"var(--m)"}}>{result.fullScore}</span>
               </div>
             )}
-          </div>
-          {/* 히스토그램 */}
+          </div>)}
+          {/* 히스토그램 — 견줄 때는 지금(파랑) · 새(금) 두 표시 */}
           <div style={{display:"flex",alignItems:"flex-end",gap:2,height:80,marginTop:8}}>
             {result.hist.map(function(bin,i){
-              var isMe = result.myScore>=bin.lo&&result.myScore<bin.hi;
+              var inBin = function (v) { return v>=bin.lo&&v<bin.hi || (i===result.hist.length-1&&v>=bin.hi) || (i===0&&v<bin.lo); };
+              var isMe = inBin(result.myScore);
+              var isBase = cmpOn && inBin(base.r.myScore);
               var maxPct = Math.max.apply(null,result.hist.map(function(b){return b.pct;}));
               var h = maxPct>0?(bin.pct/maxPct*100):0;
               return (<div key={i} style={{flex:1,display:"flex",flexDirection:"column",alignItems:"center",gap:1}}>
-                <div style={{width:"100%",height:h+"%",background:isMe?"var(--acc)":"var(--bar)",borderRadius:"2px 2px 0 0",minHeight:isMe?4:1,transition:"height 0.3s"}}/>
+                <div style={{width:"100%",height:h+"%",background:isMe?"var(--acc)":isBase?BASE_COL:"var(--bar)",borderRadius:"2px 2px 0 0",minHeight:isMe||isBase?4:1,transition:"height 0.3s",boxShadow:isMe&&isBase?"inset 0 3px 0 "+BASE_COL:"none"}}/>
               </div>);
             })}
           </div>
-          <div style={{display:"flex",justifyContent:"space-between",fontSize:11,color:"var(--td)",marginTop:2}}>
+          <div style={{display:"flex",justifyContent:"space-between",fontSize:11,color:"var(--td)",marginTop:2,gap:8}}>
             <span>{result.hist[0]&&Math.round(result.hist[0].lo*10)/10}</span>
-            <span style={{color:"#FFD54F"}}>{"▲ 내 점수"}</span>
+            {cmpOn ? (<span><span style={{color:BASE_COL}}>{"▲ 지금"}</span>{"  "}<span style={{color:"#FFD54F"}}>{"▲ 새"}</span></span>)
+              : (<span style={{color:"#FFD54F"}}>{result.isBase?"▲ 지금 점수":"▲ 내 점수"}</span>)}
             <span>{result.hist[result.hist.length-1]&&Math.round(result.hist[result.hist.length-1].hi*10)/10}</span>
           </div>
         </div>
