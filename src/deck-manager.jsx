@@ -799,19 +799,29 @@ function v11RoleSkill(cat, name) {
    이 표로 저장 덱의 구간은 좋아짐 133 · 그대로 1,069 · 나빠짐 85 (표를 그대로 두면 나빠짐 970).
    11-08 표: 9310 · 9200/9230 · 9140/9170 · 9030/9070 · 8920/8960 · 8840/8880 · 8730/8770 · 8650/8690 · 8550/8600 · 8370/8420 · 8250/8310
    (도구 data/batter_weights/site — batw_impact.mjs · rank_tiers_proposal.json) */
-var RANK_TIER_VERSION = 2;   /* 2 (2026-11-25) — 타자 타순 가중치 v2 로 표를 −100 ~ −130 내렸다. 그 전(판 1)에 관리자가 저장한 표는 옛 눈금이라 안 쓰고 코드 표를 쓴다 */
+/* 2026-12-21 (사용자 지정) — 시즌마다 같은 등수 점수가 올라(시즌 243 → 246 에 100위 쪽 +92 · 10위 쪽 +99, V.5.08.00 뒤 시즌 246 에서 한 번에 +65)
+   11-25 표로는 시즌 246 in100 95덱 중 73덱이 실제보다 높게 나와 새로 맞췄다. 위 표들을 대신한다. 13구간(in70 · in1500 더함).
+   자료: in100 시즌 243 ~ 246 의 500판 이상 383덱(시즌마다 높이 · 기울기를 따로 둬 시즌 246 눈금으로) + '내 실제 등수' 풀갱 기록 217개
+   (100 ~ 6,000위 · 타순 가중치 v2 뒤 · 덱 · 시즌마다 하나 · 시즌은 월요일에 바뀌어 월 · 화 기록은 막 끝난 시즌, 그 시즌이 246 보다 낮던 만큼 더함).
+   곡선 = ln 등수의 2차식(100위 아래는 100위 값에 이어 기록으로 기울기 · 굽음), 같은 등수 흔들림 σ 45(100위 안) → 88(1,000위 아래).
+   경쟁권 = 그 점수 덱이 그 등수 안에 들 확률 40%, 안정권 = 70% (11-27 사용자가 고른 정의) · 10점 단위 올림.
+   검산: 시즌 246 in100(500판+) 맞음 63 · 높게 13 · 낮게 19 (11-25 표 22 · 73 · 0). 기록 시즌을 달리 잡아도 100위 아래 ±20.
+   (도구 data/rank_cut_1221 — fit.py · 랭챌컷_재산정_20261221.xlsx) — in100 새 시즌마다 다시 맞춘다 */
+var RANK_TIER_VERSION = 3;   /* 3 (2026-12-21) — 시즌 246 눈금으로 새 표. 그 전 판(1 · 2)에 관리자가 저장한 표는 옛 눈금이라 안 쓰고 코드 표를 쓴다 */
 var RANK_TIERS_CODE = [
-  { n: "in10", cut: 9180, safe: 0 },
-  { n: "in30", cut: 9080, safe: 9110 },
-  { n: "in50", cut: 9030, safe: 9060 },
-  { n: "in100", cut: 8920, safe: 8960 },
-  { n: "in200", cut: 8810, safe: 8850 },
-  { n: "in300", cut: 8730, safe: 8770 },
-  { n: "in500", cut: 8620, safe: 8660 },
-  { n: "in700", cut: 8540, safe: 8580 },
-  { n: "in1000", cut: 8450, safe: 8500 },
-  { n: "in2000", cut: 8270, safe: 8320 },
-  { n: "in3000", cut: 8150, safe: 8210 }
+  { n: "in10", cut: 9360, safe: 9400 },
+  { n: "in30", cut: 9230, safe: 9260 },
+  { n: "in50", cut: 9150, safe: 9180 },
+  { n: "in70", cut: 9090, safe: 9120 },
+  { n: "in100", cut: 9020, safe: 9060 },
+  { n: "in200", cut: 8890, safe: 8930 },
+  { n: "in300", cut: 8800, safe: 8850 },
+  { n: "in500", cut: 8680, safe: 8740 },
+  { n: "in700", cut: 8600, safe: 8670 },
+  { n: "in1000", cut: 8510, safe: 8580 },
+  { n: "in1500", cut: 8400, safe: 8470 },
+  { n: "in2000", cut: 8310, safe: 8380 },
+  { n: "in3000", cut: 8200, safe: 8260 }
 ];
 /* 타자 점수(포특 · 스킬 포함)별 OPS 컷 — 같은 그림. 타자 점수는 이번 업데이트로 거의 안 바뀌어
    (라인업 타자 21,042명: 신버전 − 구버전 중앙값 0 · 평균 −0.2) 신 · 구버전 같은 표로 쓴다 */
@@ -7340,10 +7350,9 @@ function RankTierModal(p) {
           )}
           {/* 설명 */}
           <div style={{ fontSize: 11.5, color: "var(--td)", lineHeight: 1.6, marginTop: 10 }}>
-            <div>{"· 커트 경쟁선은 그 점수 덱의 60% 쯤이 그 등수 안에 드는 점수, 안정권은 80% 쯤이 드는 점수예요."}</div>
-            <div>{"· 신버전 점수 기준이에요. 시즌 239 in100 덱 · 실제 랭챌 기록 · 여기 적힌 실제 등수를 모아 다시 맞췄어요 (11월 8일). 풀갱을 다 못 한 기록도 넣고, 최상위권 일부가 정지로 빠진 시즌이라 그만큼 보수적으로 잡았어요."}</div>
-            <div>{"· 11월 25일: 타자 타순 가중치가 바뀌어 같은 덱의 TOTAL 이 100 ~ 130점쯤 내려가서, 표도 그만큼 내렸어요 (예상 구간은 거의 그대로예요)."}</div>
-            <div>{"· 실제 등수는 시즌 · 플레이 · 운에 따라 달라요. in10 은 표본이 적어 커트만 적었어요."}</div>
+            <div>{"· 커트(경쟁권)는 그 점수 덱의 40% 쯤이 그 등수 안에 드는 점수, 안정권은 70% 쯤이 드는 점수예요."}</div>
+            <div>{"· 12월 21일에 다시 맞췄어요 — in100 시즌 243 ~ 246 의 500판 이상 덱과 여기 적힌 '풀갱' 실제 등수로. 같은 등수 점수가 시즌마다 오르고 있어서(시즌 246 에서 60점쯤) 표도 그만큼 올렸어요."}</div>
+            <div>{"· 실제 등수는 시즌 · 플레이 · 운에 따라 달라요. 시즌이 지나면 점수가 오르니 새 in100 이 모일 때마다 다시 맞춰요."}</div>
             {saved && (<div>{"· 관리자가 " + day(saved.at) + " 에 고친 표예요."}</div>)}
           </div>
           {/* 관리자 — 신버전 표 고치기 (모든 이용자에게 바로 적용) */}
@@ -13576,7 +13585,9 @@ function DataCenterPage(p) {
   }, [dcTab, hasSkp, players, lineupMap, sdState]);
   React.useEffect(function(){ if (dcTab === "top" && p.onIn100Seen) p.onIn100Seen(); }, [dcTab]);
   /* in100 — 내 덱(자리 → 도감 id) · 가진 카드 · 카드 표기 도구 */
-  var in100Tools = React.useMemo(function(){ return { card: findCard, PlayerCard: PlayerCard, photo: getPhotoUrl, logo: function(tm){ return getTeamLogoUrl(tm, 1); }, ctColor: CARD_COLORS, sdRows: SD_ROWS, sdPick: sdPick }; }, []);
+  /* in100 덱 TOTAL 옆 '예상' — 시즌 파일에 적힌 구간(만들 때 표) 대신 지금 사이트 구간표로 바로 센다 (2026-12-21 · 표를 바꿔도 어긋나지 않게) */
+  var in100Tools = React.useMemo(function(){ var rows = rankTiersOf(p.skills || SKILL_DATA); return { card: findCard, PlayerCard: PlayerCard, photo: getPhotoUrl, logo: function(tm){ return getTeamLogoUrl(tm, 1); }, ctColor: CARD_COLORS, sdRows: SD_ROWS, sdPick: sdPick,
+    tierOf: function (t) { if (typeof t !== "number") return ""; var x = rankTierOf(t, rows); return x.row ? x.row.n + (x.safe ? " 안정권" : " 경쟁권") : rows[rows.length - 1].n + " 밖"; } }; }, [p.skills]);
   /* in100 판 — 탭을 열 때 한 번 받는다 (첫 화면을 무겁게 하지 않게) */
   var _snap = React.useState(null); var in100Snap = _snap[0]; var setIn100Snap = _snap[1];
   var _snapErr = React.useState(""); var in100Err = _snapErr[0]; var setIn100Err = _snapErr[1];

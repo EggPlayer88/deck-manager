@@ -522,7 +522,7 @@ function DeckDetail(p) {
     </div></div>);
   return (<div style={{ padding: mob ? "10px 8px 14px" : "12px 16px 16px", borderTop: "1px dashed var(--bd)", background: "var(--re)" }}>
     <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 10 }}>
-      {d.tot && chip("TOTAL", fmtTot(d.tot.t) + (d.tot.tier ? " · 예상 " + d.tot.tier : ""), TOT_TIP + (d.tot.all ? "\n전술마다: " + Object.keys(d.tot.all).map(function (k) { return k + " " + fmtTot(d.tot.all[k]); }).join(" · ") : ""))}
+      {d.tot && chip("TOTAL", fmtTot(d.tot.t) + ((t.tierOf ? t.tierOf(d.tot.t) : d.tot.tier) ? " · 예상 " + (t.tierOf ? t.tierOf(d.tot.t) : d.tot.tier) : ""), TOT_TIP + (d.tot.all ? "\n전술마다: " + Object.keys(d.tot.all).map(function (k) { return k + " " + fmtTot(d.tot.all[k]); }).join(" · ") : ""))}
       {d.tot && d.tot.best && d.tot.best[0] !== "기본/기본" && chip("전술 최고", d.tot.best[0] + " " + fmtTot(d.tot.best[1]), "고를 수 있는 중계 전술 중 TOTAL 이 가장 높은 것 — 이 덱이 실제로 쓴 전술은 랭커 화면에 없어요")}
       {d.rec && chip((p.season ? "시즌 " + p.season : "지난 시즌") + " 전적", recTxt(d.rec), "통계 탭 랭킹 챌린지 지난 시즌 — " + d.rec.g + "경기")}{d.rec && chip("포인트", d.rec.pt.toLocaleString() + (d.rec.lg ? " · " + d.rec.lg : ""))}
       {d.top && chip("최고 시즌", d.top.pt.toLocaleString() + " · " + d.top.rk + "위", "통계 탭 랭킹 챌린지 최고 시즌 — " + recTxt(d.top))}

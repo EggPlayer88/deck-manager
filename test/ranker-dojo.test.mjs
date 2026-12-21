@@ -290,17 +290,17 @@ console.log('\n[9. 이용 자격 — 인증 계정 · 인증 등수로 덱 점�
   const dm = read('src/deck-manager.jsx');
   const blk = dm.slice(dm.indexOf('var RANK_TIERS_CODE = ['), dm.indexOf('];', dm.indexOf('var RANK_TIERS_CODE = [')));
   const rows = [...blk.matchAll(/\{ n: "(in\d+)", cut: (\d+), safe: (\d+) \}/g)].map((m) => ({ n: m[1], cut: +m[2], safe: +m[3] }));
-  ok('구간표 11줄을 읽음(in10 ~ in3000)', rows.length === 11 && rows[0].n === 'in10' && rows[10].n === 'in3000', rows.map((r) => r.n));
-  ok('구간표 커트 위치의 값 그대로(in1000 = 8450 · in3000 = 8150)', near(rcTotAtRank(1000, rows), 8450) && near(rcTotAtRank(3000, rows), 8150) && rcTotAtRank(5, rows) === null);
+  ok('구간표 13줄을 읽음(in10 ~ in3000 · 12-21 in70 · in1500 더함)', rows.length === 13 && rows[0].n === 'in10' && rows[12].n === 'in3000', rows.map((r) => r.n));
+  ok('구간표 커트 위치의 값 그대로(in1000 = 8510 · in3000 = 8200)', near(rcTotAtRank(1000, rows), 8510) && near(rcTotAtRank(3000, rows), 8200) && rcTotAtRank(5, rows) === null);
   const caps = [60, 100, 300, 1000, 3000, 10000, 50000].map((r) => rcCapOf(r, rows));
   ok('상한은 등수가 낮을수록 낮다(모두 10점 단위)', caps.every((c, i) => i === 0 || c < caps[i - 1]) && caps.every((c) => c % 10 === 0), caps);
-  ok('사용자 결정 — 인증 등수 그 자리 보통 점수 + 300: 1,000위 8,750 · 3,000위 8,450 · 10,000위 8,120', RC_CAP.F === 1 && RC_CAP.plus === 300 && rcCapOf(1000, rows) === 8750 && rcCapOf(3000, rows) === 8450 && rcCapOf(10000, rows) === 8120, [rcCapOf(1000, rows), rcCapOf(3000, rows), rcCapOf(10000, rows)]);
+  ok('사용자 결정 — 인증 등수 그 자리 보통 점수 + 300: 1,000위 8,810 · 3,000위 8,500 · 10,000위 8,150 (12-21 구간표)', RC_CAP.F === 1 && RC_CAP.plus === 300 && rcCapOf(1000, rows) === 8810 && rcCapOf(3000, rows) === 8500 && rcCapOf(10000, rows) === 8150, [rcCapOf(1000, rows), rcCapOf(3000, rows), rcCapOf(10000, rows)]);
   ok('최상위(인증 10위 안)는 상한 없음 · 11위부터 상한 · 인증 등수가 없으면 ' + RC_CAP.noRank + '위로 셈', rcCapOf(10, rows) === Infinity && rcCapOf(1, rows) === Infinity && rcCapOf(11, rows) < Infinity && rcCapOf(null, rows) === rcCapOf(RC_CAP.noRank, rows));
   const G9 = (o) => rcGate(Object.assign({ rows }, o));
   ok('관리자는 늘 통과(인증 · 상한 없음)', G9({ admin: true }).st === 'ok' && G9({ admin: true, login: true, verified: false, tot: 9999 }).st === 'ok');
   ok('로그인 안 됨 → login · 인증 안 됨 → verify · 심사 중 → pending', G9({}).st === 'login' && G9({ login: true }).st === 'verify' && G9({ login: true, pending: true }).st === 'pending');
-  ok('인증 계정 · 상한 안 → ok(상한도 알려 줌 · 딱 상한이면 통과)', G9({ login: true, verified: true, rank: 3000, tot: 8400 }).st === 'ok' && G9({ login: true, verified: true, rank: 3000, tot: 8450 }).st === 'ok' && G9({ login: true, verified: true, rank: 3000, tot: 8450 }).cap === 8450);
-  ok('상한을 넘으면 reverify(등수 갱신 심사 중이면 pending 표시)', G9({ login: true, verified: true, rank: 3000, tot: 8460 }).st === 'reverify' && G9({ login: true, verified: true, rank: 3000, tot: 9000, pending: true }).pending === true);
+  ok('인증 계정 · 상한 안 → ok(상한도 알려 줌 · 딱 상한이면 통과)', G9({ login: true, verified: true, rank: 3000, tot: 8450 }).st === 'ok' && G9({ login: true, verified: true, rank: 3000, tot: 8500 }).st === 'ok' && G9({ login: true, verified: true, rank: 3000, tot: 8500 }).cap === 8500);
+  ok('상한을 넘으면 reverify(등수 갱신 심사 중이면 pending 표시)', G9({ login: true, verified: true, rank: 3000, tot: 8510 }).st === 'reverify' && G9({ login: true, verified: true, rank: 3000, tot: 9000, pending: true }).pending === true);
   ok('덱 TOTAL 을 아직 모르면(빈 라인업) 막지 않음 — 라인업 안내가 따로 뜬다', G9({ login: true, verified: true, rank: 90000 }).st === 'ok');
 }
 
