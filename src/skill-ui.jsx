@@ -3,6 +3,7 @@
    - 두 화면 모두 데이터센터가 필요할 때만 불러온다(React.lazy) — 이 파일도 그때만 받는다 */
 import React from "react";
 import { ICONS, GRADES } from "./skill-icons.js";
+import { GRADE_EXTRA } from "./skill-grade-extra.js";
 
 export { GRADES };
 export var ns = function (s) { return String(s || "").replace(/\s+/g, ""); };
@@ -10,14 +11,17 @@ export var fx = function (v) { return (Math.round(v * 100) / 100).toFixed(2); };
 
 /* 보직(타자 / 투수) | 공백 뺀 이름(끝 괄호 '(200224)' · '(버프포함)' 같은 갈래는 뺌) → 그림 번호 · 등급(GRADES 번호) */
 export function iconOf(c, n) {
-  var a = ICONS[(c === "타자" ? "타" : "투") + "|" + ns(String(n || "").replace(/\(.*?\)$/, ""))];
-  return a ? { f: ("00" + a[0]).slice(-3), g: a[1] } : null;
+  var key = (c === "타자" ? "타" : "투") + "|" + ns(String(n || "").replace(/\(.*?\)$/, "")), a = ICONS[key], x = GRADE_EXTRA[key];
+  return a ? { f: ("00" + a[0]).slice(-3), g: a[1] } : x ? { f: null, g: x[0], t: x[1] } : null;
 }
 
 /* 아이콘 한 장 — 그림이 없는 스킬은 같은 크기 빈칸(줄 맞춤). cls = 화면마다 마우스 올림 움직임용 이름 */
 export function SkIcon(p) {
   var z = p.size, cls = p.cls || "skp";
   if (!p.ic) return <span aria-hidden="true" style={{ display: "inline-block", width: z, height: z, flexShrink: 0 }} />;
+  /* 그림이 아직 없는 새 스킬 — 등급 색 테두리에 두 글자 */
+  if (!p.ic.f) return (<span aria-hidden="true" style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: z, height: z, flexShrink: 0, boxSizing: "border-box",
+    border: Math.max(2, Math.round(z / 20)) + "px solid " + GRADES[p.ic.g][1], borderRadius: Math.round(z / 5), background: "rgba(127,127,127,.12)", color: "var(--t1)", fontSize: Math.round(z * 0.32), fontWeight: 800, lineHeight: 1 }}>{p.ic.t}</span>);
   return (<img className={cls + (p.big ? "-icl" : "-ic")} src={"/skill-icons/" + (p.big ? "l" : "s") + "/" + p.ic.f + ".webp"} width={z} height={z} alt="" aria-hidden="true"
     draggable={false} loading="lazy" decoding="async" style={{ display: "block", width: z, height: z, flexShrink: 0 }} />);
 }

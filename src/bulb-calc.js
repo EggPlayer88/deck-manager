@@ -82,7 +82,7 @@ export function makeBulb(api, gradeOf) {
     var eff = cat === "타자" && i >= 0 ? api.orderPl(pl, i) : pl, nm = eff["skill" + k];
     if (!nm) return null;
     var pts = X.sd["pts_" + slot] || [], mn = api.isLvManual(pl), ct = api.cardLvType(pl);
-    var lv = api.effSkillLv(nm, pl["s" + k + "Lv"], mn, ct, k, cat, pts), base = api.effSkillLv(nm, pl["s" + k + "Lv"], mn, ct, k, cat, []);
+    var lv = api.effSkillLv(nm, pl["s" + k + "Lv"], mn, ct, k, cat, pts, 0, pl), base = api.effSkillLv(nm, pl["s" + k + "Lv"], mn, ct, k, cat, []);
     var g = gradeOf(nm, cat);
     return { k: k, name: nm, base: api.skillBaseName(nm), lv: lv, bonus: lv - base, score: api.getSkillScore(nm, lv, cat), grade: g,
       locked: k === 1 && !!BULB.lockFirst[pl.cardType] };

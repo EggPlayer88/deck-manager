@@ -20,7 +20,7 @@ export var CARD_FIELDS = ["dbId", "name", "cardType", "role", "year", "team", "l
 /* 게임에서 읽어 덮어쓰는 선수 칸 — 구속(trainVel · specVel)은 구속 반영판 사이트(11-21)와 같이 나간다 */
 export var GAME_FIELDS = ["trainP", "trainA", "trainE", "trainN", "trainC", "trainS", "trainCtl", "trainVel",
   "specPower", "specAccuracy", "specEye", "specPatience", "specChange", "specStuff", "specControl", "specVel",
-  "enhance", "skill1", "skill2", "skill3", "s1Lv", "s2Lv", "s3Lv", "sLvManual",
+  "enhance", "skill1", "skill2", "skill3", "s1Lv", "s2Lv", "s3Lv", "sLvManual", "awkSlot",
   "pot1", "pot2", "pot3", "potType1", "potType2", "potType3", "isFa", "isWildcard", "position", "subPosition"];
 /* 게임에서 읽어 덮어쓰는 덱 설정 — 도착한 덱에 없으면 지운다(자동값으로) */
 export var SD_GAME_KEYS = ["bpcIdx", "liveSetPo", "synLive", "synImpact", "synSig",
@@ -115,6 +115,7 @@ export function asNewDeck(payload, stamp) {
     var np = {}; Object.keys(p).forEach(function (k) { if (k.charAt(0) !== "_") np[k] = p[k]; });
     np.id = "gv" + stamp + "_" + slot;
     while (taken[np.id]) np.id += "x";
+    gameLevelsToSite(np, null);   /* 새 덱엔 포특 스킬이 없다 — 12각 +2 만 */
     taken[np.id] = 1; map[p.id] = np.id; players.push(np);
   });
   var lm = {}; Object.keys(pl.lineupMap).forEach(function (s) { if (pl.lineupMap[s] != null && map[pl.lineupMap[s]]) lm[s] = map[pl.lineupMap[s]]; });
@@ -126,8 +127,33 @@ export function asNewDeck(payload, stamp) {
   return { players: players, lineupMap: lm, sdConfig: sd };
 }
 
-/* 지금 덱에 얹기. cur = { players, lineupMap, sdState } — 돌려주는 것 = { players, lineupMap, sdConfig, report } */
-export function mergeIntoDeck(cur, payload, stamp, canon) {
+/* 게임 라인업 상세 창의 스킬 레벨 = 카드 기본 레벨 + 포지션 특훈 보너스 + 골글 12각성 +2 인 '최종' 레벨이다
+   (in100 시즌 246 라인업 6,358칸: 기본 레벨 + 2 를 넘는 칸은 12각 골글 14장뿐이고, 그 14장은 모두 스킬 하나가 9 ~ 10레벨).
+   사이트는 직접 지정 레벨 위에 두 보너스를 다시 얹으므로, 그대로 두면 포특 스킬을 넣어 둔 덱에서 한 번 더 붙는다(2026-12-22 확인 — 12-20 백업 2벌 28칸).
+   → 얹을 때 보너스를 뺀 레벨로 바꾼다. 그래서 화면에 쓰이는 레벨은 게임 화면과 같다.
+   pts = 그 자리의 포지션 특훈 스킬(지금 덱 설정) · countOf(pts, 스킬 이름) = 보너스 수(사이트 ptSkillCount) */
+export function gameLevelsToSite(p, pts, countOf, cardType) {
+  delete p.awkSlot;
+  if (p.sLvManual === false) return p;
+  var lv = function (k) { return Number(p["s" + k + "Lv"]) || 0; };
+  if ((p.cardType || cardType) === "골든글러브" && p.enhance === "12각성") {
+    var hi = [1, 2, 3].filter(function (k) { return p["skill" + k] && lv(k) >= 9; });
+    if (hi.length === 1) { p.awkSlot = hi[0]; p["s" + hi[0] + "Lv"] = lv(hi[0]) - 2; }
+  }
+  var list = Array.isArray(pts) ? pts.filter(Boolean) : [];
+  if (!list.length) return p;
+  var bare = function (s) { return String(s || "").replace(/\s+/g, ""); };
+  var cnt = typeof countOf === "function" ? countOf : function (a, nm) { return Math.min(2, a.filter(function (x) { return bare(x) === bare(nm); }).length); };
+  [1, 2, 3].forEach(function (k) {
+    var nm = p["skill" + k], n = nm && lv(k) >= 5 ? cnt(list, nm) : 0;
+    if (n) p["s" + k + "Lv"] = Math.max(5, lv(k) - n);
+  });
+  return p;
+}
+
+/* 지금 덱에 얹기. cur = { players, lineupMap, sdState } — 돌려주는 것 = { players, lineupMap, sdConfig, report }
+   ptCount(포특 스킬 목록, 스킬 이름) = 보너스 수 — 사이트가 옛 스킬 이름까지 같은 것으로 보는 ptSkillCount 를 넘긴다 */
+export function mergeIntoDeck(cur, payload, stamp, canon, ptCount) {
   var cid = typeof canon === "function" ? function (x) { return x ? canon(x) : x; } : function (x) { return x; };
   var pl = clone(payload);
   var oldPlayers = (cur && cur.players) || [], oldLm = (cur && cur.lineupMap) || {}, oldSd = (cur && cur.sdState) || {};
@@ -145,11 +171,13 @@ export function mergeIntoDeck(cur, payload, stamp, canon) {
     if (hit) {
       /* 게임에 없는 값(잠재 각성 없음 등)은 지운다 — 단 타자의 수비 자리(position · subPosition)는 게임에서 읽지 않으니 그대로 */
       GAME_FIELDS.forEach(function (k) { if (P[k] !== undefined) hit[k] = P[k]; else if (k !== "position" && k !== "subPosition") delete hit[k]; });
+      gameLevelsToSite(hit, oldSd["pts_" + s], ptCount, P.cardType);
       used[hit.id] = 1; map[P.id] = hit.id; report.kept++;
     } else {
       var np = {}; Object.keys(P).forEach(function (k) { if (k.charAt(0) !== "_") np[k] = P[k]; });
       np.id = "gv" + stamp + "_" + s;
       while (players.some(function (x) { return x.id === np.id; })) np.id += "x";
+      gameLevelsToSite(np, oldSd["pts_" + s], ptCount);
       fresh.push(np); map[P.id] = np.id; report.added++;
     }
   });
@@ -214,7 +242,7 @@ export function diffSlots(cur, next, label, canon) {
   return Object.keys(all).sort(function (a, b) { return slotOrder(a) - slotOrder(b); }).map(function (s) {
     var a = find(cur && cur.players, oldLm[s]), b = find(next && next.players, nlm[s]);
     var kind = !a ? "new" : !b ? "gone" : (cid(a.dbId) !== cid(b.dbId) ? "card"
-      : GAME_FIELDS.some(function (k) { return k !== "sLvManual" && JSON.stringify(a[k] === undefined ? null : a[k]) !== JSON.stringify(b[k] === undefined ? null : b[k]); }) ? "stat" : "same");
+      : GAME_FIELDS.some(function (k) { return k !== "sLvManual" && !(k === "awkSlot" && !a[k] && !b[k]) && JSON.stringify(a[k] === undefined ? null : a[k]) !== JSON.stringify(b[k] === undefined ? null : b[k]); }) ? "stat" : "same");
     return { slot: s, before: a ? lab(a) : "", after: b ? lab(b) : "", kind: kind };
   });
 }

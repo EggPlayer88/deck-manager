@@ -287,7 +287,7 @@ function ArrivedView(p) {
   if (data && !bad) {
     try {
       var stamp = 1;
-      var next = mode === "deck" && curOpen ? mergeIntoDeck(curOpen, data.payload, stamp, tools.canon) : asNewDeck(data.payload, stamp);
+      var next = mode === "deck" && curOpen ? mergeIntoDeck(curOpen, data.payload, stamp, tools.canon, tools.ptCount) : asNewDeck(data.payload, stamp);
       var after = tools.summarize ? tools.summarize(next.players, next.lineupMap, next.sdConfig, team) : null;
       var before = curOpen && tools.summarize ? tools.summarize(curOpen.players, curOpen.lineupMap, curOpen.sdState, teamOf(tdeck)) : null;
       var rows = diffSlots(curOpen || { players: [], lineupMap: {} }, next, tools.label, tools.canon);
@@ -360,6 +360,7 @@ function ArrivedView(p) {
       <div style={{ fontSize: 11.5, color: "var(--td)", lineHeight: 1.65, marginTop: 8 }}>
         {mode === "deck" ? "· 카드 · 훈련 · 특훈 · 강화 · 스킬 · 잠재 · 셋포 구간 · 라커룸 · 포특 레벨 · 불펜 편성은 게임대로 바뀌어요" : "· 게임에서 읽은 그대로 새 덱을 만들어요"}<br />
         {"· 전술 · 같은 타순 묶음 안 순서 · 포특 스킬 · POTM 설정은 지금 덱 설정을 지켜요 (새 덱은 기본값)"}<br />
+        {mode === "deck" ? "· 게임 화면의 스킬 레벨에는 포특 보너스가 이미 들어 있어서, 포특 스킬이 겹치는 칸은 그만큼 빼고 넣어요 — 쓰이는 레벨은 게임과 같아요" : "· 게임 화면의 스킬 레벨에는 포특 보너스가 이미 들어 있어요. 나중에 포지션 특훈에 스킬을 넣으면 스킬 레벨은 '자동'으로 바꿔 주세요"}<br />
         {mode === "deck" ? "· '내 선수'에 있던 다른 선수는 그대로 남아요" : ""}
       </div>
     </React.Fragment>)}

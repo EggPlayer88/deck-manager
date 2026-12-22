@@ -3,6 +3,8 @@
    글꼴은 사이트가 받는 Noto Sans KR · Oswald · JetBrains Mono — 다 실린 뒤에 그린다(덜 실리면 네모로 나온다).
    선수 사진은 공개 저장소 그림(crossOrigin) — 못 받거나 그림이 막히면 사진 없이 그린다 */
 
+import { saveImage } from "./save-image.js";
+
 var KR = '"Noto Sans KR", "Malgun Gothic", sans-serif', HD = 'Oswald, "Noto Sans KR", sans-serif', MO = '"JetBrains Mono", monospace';
 var COL = { bg0: "#0d1219", bg1: "#151c29", line: "#253046", t1: "#eef2f8", t2: "#93a3ba", td: "#5d6b80", gold: "#FFD54F", good: "#81C784", bad: "#FF8A80", hot: "#FF5A5A" };
 var TEAM = { "롯데": "#D00F31", "두산": "#3A3F8F", "기아": "#EA0029", "LG": "#C30452", "삼성": "#074CA1", "한화": "#FF6600", "SSG": "#CE0E2D", "NC": "#315288", "KT": "#6b7280", "키움": "#820024" };
@@ -119,9 +121,6 @@ export async function saveShareCard(info, photoUrl) {
   var blob;
   try { blob = await toBlob(drawShareCard(info, img)); }
   catch (e) { blob = await toBlob(drawShareCard(info, null)); }
-  var url = URL.createObjectURL(blob), a = document.createElement("a");
-  a.href = url; a.download = "도장깨기_" + String(info.dojo || "").replace(/\s+/g, "") + "_" + (info.won ? "격파" : "도전") + "_" + (info.date || "") + ".png";
-  document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(function () { URL.revokeObjectURL(url); }, 10000);
+  saveImage(blob, "도장깨기_" + String(info.dojo || "").replace(/\s+/g, "") + "_" + (info.won ? "격파" : "도전") + "_" + (info.date || "") + ".png");
   return blob;
 }

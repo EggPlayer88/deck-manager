@@ -24,7 +24,7 @@ import { POS_TRAIN } from './calc-extract.mjs';
 import { PLAB_TOPS, PLAB_SRP_TOP, PLAB_POT_CAP, plabPotRule, plabSlotOf, plabCtx, plabUsable, plabScore, plabParts, PEAK_TRAIN as PL_PEAK_TRAIN, getPW as PL_getPW } from './calc-extract.mjs';
 import { plabSet, PEAK_SKILLS as PS_PEAK, PEAK_SPEC as PS_SPEC, TRAIN_POINTS as PS_TP, skillPickable as PS_pick, skillAllowedAt as PS_at, variantAllowed as PS_var, isNatOnlySkill as PS_nat } from './calc-extract.mjs';
 import { PLAB_SETS } from '../src/player-lab-sets.js';
-import { SD_RECENT_YEAR as SD7_Y, sdRangeStarts as SD7_starts, LAB_SP_MAX as SD7_LABMAX, enhOptsOf as GG_opts, GG_AWK_EXT as GG_EXT, awkLv as GG_awk, ENHANCE_LEVELS as GG_LV, calcSDBonus as SD7_sdb } from './calc-extract.mjs';
+import { SD_RECENT_YEAR as SD7_Y, sdRangeStarts as SD7_starts, LAB_SP_MAX as SD7_LABMAX, enhOptsOf as GG_opts, GG_AWK_EXT as GG_EXT, awkLv as GG_awk, ENHANCE_LEVELS as GG_LV, manualSkillLv, calcSDBonus as SD7_sdb } from './calc-extract.mjs';
 import { DH_SKILL as DH_S, dhSkillName as DH_name, dhPl as DH_pl, pickDhSkill as DH_pick, skillDistHave as DH_have } from './calc-extract.mjs';
 import { LEADER_TABLE as L_TABLE, LEADER_STEPS as L_STEPS, LEADER_SELF_BONUS as L_SELF, leaderGains as L_gains, leaderLv as L_lv, computeLineupSetDeck as L_csd, calcSDBonus as L_sdb, calcPit as L_pit, lineupLu as L_lu, velCounts as L_vc, rankTrainMissing as L_rtm } from './calc-extract.mjs';
 import { LEADER_MAX_LV as L_MAX } from './calc-extract.mjs';
@@ -32,7 +32,7 @@ import { velWeighted as V_velWeighted, velMissing as V_velMissing, getPW as V_ge
 import { LAB_STD_SD, LAB_STD_HOME, labStdCtx, labStdPl, labStdScore, labStdGet, labDeckSlots, SKILL_TAIL_TOPS, PREBUILT_SKILL_TAIL, LAB_USAGE, LAB_USAGE_AT, LAB_BENCH_N, labUseGroup, labUsageList, labNextEmpty, labSetOf, labRealCounts, labPickWarn, labStdSdYear, labStdCtxYear, labStdYearGet, labAutoYears, labFaLimit, labGgLimit, isOldOlstar, cardLvType, OLSTAR_SET_POINTS_OLD, findCard } from './calc-extract.mjs';
 import { __setScoreVer, withScoreVer, getPW, PIT_W_V11, SKILLS_V11, MAJOR_V11, CATCH_LEAD_PIT, ctlMissing, applyV11, v11EditCopy, V11_TABLE_VERSION, SKILLS_V11_CODE } from './calc-extract.mjs';
 import { RANK_TIER_VERSION, RANK_TIERS_CODE, RANK_OPS, rankTierCheck, rankTiersOf, rankTierOf, rankTierColor, rankTrainMissing } from './calc-extract.mjs';
-import { RANK_REC_MAX, rankRecNum, rankRecOk, rankRecIdx, rankRecCmp, rankRecSame, rankRecMake, rankRecPut } from './calc-extract.mjs';
+import { RANK_REC_MAX, rankRecNum, rankRecOk, rankRecIdx, rankRecCmp, rankRecSame, rankRecMake, rankRecPut, rankRecWdl, rankRecGames } from './calc-extract.mjs';
 import { bestBatOrder, bestOrderCore, bestLineup, bestLineupSig, BL_SLOTS27, BL_SD_KEYS, blGain } from './calc-extract.mjs';
 import { CARD_TYPES, myOrderPut, myOrderMove, myOrderRestore, MY_SORTS, myOrderSort, myLineupRank } from './calc-extract.mjs';
 import { BAT_ORDER_W, BAT_ORDER_KEYS, batOrderW, batShare, batShareOf, bestOrderAssign, batOrderRow as batOrderRow2, labBestOrder as labBestOrder2 } from './calc-extract.mjs';
@@ -467,10 +467,27 @@ eq('true 면 수동', isLvManual({ sLvManual: true }) ? 1 : 0, 1);
 const plLegacy = { hand: '우', power: 200, accuracy: 100, eye: 50, cardType: '시즌', role: '타자' };
 eq('기존 선수는 저장값이 출발점',
    calcBat(plLegacy, { skill1: '정밀타격', s1Lv: 8 }, { p:0,a:0,e:0,n:0, ptSkills: [] }).total, 337.37);
-/* 포지션 특훈 보너스는 카드 속성이 아니라 배치 효과라, 수동 선수에도 얹힌다 */
-eq('수동 선수에도 특훈 보너스 +1',
-   calcBat(plLegacy, { skill1: '정밀타격', s1Lv: 8 }, { p:0,a:0,e:0,n:0, ptSkills: ['정밀타격'] }).total, 341.26);
-eq('수동 Lv8 + 보너스 = Lv9', effSkillLv('정밀타격', 8, true, '시즌', 1, '타자', ['정밀타격']), 9);
+/* 포지션 특훈 보너스는 카드 속성이 아니라 배치 효과라, 수동 선수에도 얹힌다. 단 기본 레벨보다 높게 넣은 값은 보너스가 이미 든 게임 화면 레벨이라 다시 안 더한다 (2026-12-22 사용자) */
+eq('수동 — 기본 레벨(시즌 1칸 6)로 넣었으면 특훈 보너스 +1', effSkillLv('정밀타격', 6, true, '시즌', 1, '타자', ['정밀타격']), 7);
+eq('수동 — 기본보다 낮게 넣은 값도 +1', effSkillLv('정밀타격', 5, true, '시즌', 1, '타자', ['정밀타격']), 6);
+eq('수동 — 게임 화면 레벨(7 = 6 + 특훈 1)은 다시 안 더한다', effSkillLv('정밀타격', 7, true, '시즌', 1, '타자', ['정밀타격']), 7);
+eq('수동 — 특훈 2개인데 1개만 든 값이면 나머지만', effSkillLv('정밀타격', 7, true, '시즌', 1, '타자', ['정밀타격', '', '', '정밀타격']), 8);
+eq('수동 — 기본 + 보너스보다 높게 넣은 값은 그대로', effSkillLv('정밀타격', 8, true, '시즌', 1, '타자', ['정밀타격']), 8);
+eq('수동 — 사이트 포특에 없는 스킬은 넣은 값 그대로', effSkillLv('정밀타격', 8, true, '시즌', 1, '타자', ['배팅머신']), 8);
+eq('calcBat 도 같다 — 포특이 있든 없든 Lv8',
+   calcBat(plLegacy, { skill1: '정밀타격', s1Lv: 8 }, { p:0,a:0,e:0,n:0, ptSkills: ['정밀타격'] }).total, 337.37);
+eq('칸마다 기본 레벨이 다르다 — 시그 2칸 6 은 5 + 특훈', effSkillLv('정밀타격', 6, true, '시그니처', 2, '타자', ['정밀타격']), 6);
+eq('올스타 2칸은 기본 7 이라 +1', effSkillLv('정밀타격', 7, true, '올스타', 2, '타자', ['정밀타격']), 8);
+{
+  const sw = { s1Lv: 5, s2Lv: 6, s3Lv: 5 };   /* 스킬 순서를 게임과 다르게 넣은 시그 — 6 은 기본 레벨 */
+  eq('순서를 바꿔 넣은 선수는 기본 레벨로 본다', effSkillLv('정밀타격', 6, true, '시그니처', 2, '타자', ['정밀타격'], 0, sw), 7);
+  eq('그 선수의 낮은 칸도 예전처럼 +1', effSkillLv('배팅머신', 5, true, '시그니처', 1, '타자', ['배팅머신'], 0, sw), 6);
+  eq('순서가 맞으면 겹친 것으로 본다', effSkillLv('정밀타격', 6, true, '시그니처', 2, '타자', ['정밀타격'], 0, { s1Lv: 6, s2Lv: 6, s3Lv: 5 }), 6);
+}
+/* 골글 12각 +2 — manualSkillLv(넣은 값, 기본, 특훈, +2) */
+eq('12각 +2 칸 — 6 → 8 · 7(특훈만 든 값) → 9 · 8(+2 든 값) → 8 · 9 → 9', [6, 7, 8, 9].map((v) => manualSkillLv(v, 6, 0, 2)).join() === '8,9,8,9' ? 1 : 0, 1);
+eq('12각 +2 + 특훈 1 — 6 → 9 · 7 → 9 · 8 → 9 · 9 → 9 · 10 → 10', [6, 7, 8, 9, 10].map((v) => manualSkillLv(v, 6, 1, 2)).join() === '9,9,9,9,10' ? 1 : 0, 1);
+eq('12각 +2 + 특훈 2 — 모두 10', [6, 7, 8, 9, 10].map((v) => manualSkillLv(v, 6, 2, 2)).join() === '10,10,10,10,10' ? 1 : 0, 1);
 eq('수동 Lv10 은 상한', effSkillLv('정밀타격', 10, true, '시즌', 1, '타자', ['정밀타격']), 10);
 eq('수동 Lv6 황금세대는 6에서 멈춤', effSkillLv('황금세대', 6, true, '시즌', 1, '타자', ['황금세대']), 6);
 eq('레벨 미설정(0)이면 0', effSkillLv('정밀타격', 0, true, '시즌', 1, '타자', ['정밀타격']), 0);
@@ -2415,7 +2432,7 @@ console.log('\n[덱 연구소] 라인업 규칙 — 2026-09-18 사용자 확정 
   var sd = labSdState('기아');
   eq('불펜은 1/1/4', sd.bpcIdx, LAB_BPC_IDX);
   eq('전술은 기본 (분업·적극을 켜지 않는다)', rpTactic(sd) === '기본' ? 1 : 0, 1);
-  eq('세트덱 점수는 200 고정', LAB_SET_POINT, 200);
+  eq('세트덱 점수는 205 고정 (2026-12-22 사용자, 그 전 200)', LAB_SET_POINT, 205);
   eq('포수리드 6렙', sd.catchLead === '6렙' ? 1 : 0, 1);
   eq('국대에이스 6렙', (sd.natBat === '6렙' && sd.natPit === '6렙') ? 1 : 0, 1);
   eq('시너지는 모두 받는다', (sd.synLive && sd.synImpact && sd.synSig) ? 1 : 0, 1);
@@ -2455,7 +2472,7 @@ console.log('\n[덱 연구소] 라인업 규칙 — 2026-09-18 사용자 확정 
   eq('티어 순서는 0.1 · 5 · 20', r.tiers.map(function (x) { return x.tier; }).join() === '0.1,5,20' ? 1 : 0, 1);
   eq('0.1% 가 5% 보다 높다', r.tiers[0].total > r.tiers[1].total ? 1 : 0, 1);
   eq('5% 가 20% 보다 높다', r.tiers[1].total > r.tiers[2].total ? 1 : 0, 1);
-  eq('세트덱 점수는 라인업과 무관하게 200', r.sp, LAB_SET_POINT);
+  eq('세트덱 점수는 라인업과 무관하게 205', r.sp, LAB_SET_POINT);
   /* 역시너지는 labLimits 가 세는 데서 끝나면 안 된다 — 실제 점수까지 내려가야 한다 */
   var many = Object.assign({}, cards);
   ['LF', 'CF', 'RF', 'SS', '3B', '1B'].forEach(function (sl, i2) {
@@ -2501,9 +2518,9 @@ console.log('\n[덱 연구소] 팀별 추천덱 — 상위 유저 기준 0.1% �
     });
   });
   eq('카드 id 가 모두 도감 uuid 꼴', badId.length, 0);
-  /* 셋포 — '라이브 자동배정' 후보까지 넣었을 때 200 이상이 되게 짰다 (연구소는 200 으로 본다) */
+  /* 셋포 — '라이브 자동배정' 후보까지 넣었을 때 200 이상이 되게 짰다 (10-26 추천덱 — 205 에 맞추기는 사용자가 따로 본다, 2026-12-22) */
   eq('라이브 후보까지 셋포 200 이상',
-    Object.keys(LAB_PRESET).every(function (t) { return LAB_PRESET[t].sp >= LAB_SET_POINT; }) ? 1 : 0, 1);
+    Object.keys(LAB_PRESET).every(function (t) { return LAB_PRESET[t].sp >= 200; }) ? 1 : 0, 1);
   eq('열 구단 모두 스물한 자리', Object.keys(LAB_PRESET).filter(function (t) {
     return Object.keys(LAB_PRESET[t].slots).length === LAB_SLOTS.length; }).length, 10);
   /* 그날 세 티어 점수(참고 값) — 0.1% ≥ 5% ≥ 20% 이고 9,000 언저리 */
@@ -2621,7 +2638,8 @@ console.log('\n[연구소 고르기] 연도 반영 표준 점수 — 타자 180 
   const sdY = labStdSdYear('2018', '2022');
   eq('타자 연도는 180 · 185 우에', sdY.s180 === 'R:2018' && sdY.s185 === 'R:2018' ? 1 : 0, 1);
   eq('투수 연도는 55 · 75 · 190 우에', sdY.s55 === 'R:2022' && sdY.s75 === 'R:2022' && sdY.s190 === 'R:2022' ? 1 : 0, 1);
-  eq('다른 구간은 표준 그대로', Object.keys(LAB_STD_SD).every((k) => ['s55', 's75', 's180', 's185', 's190'].includes(k) || sdY[k] === LAB_STD_SD[k]) ? 1 : 0, 1);
+  eq('다른 구간은 표준 그대로', Object.keys(LAB_STD_SD).every((k) => ['s55', 's75', 's180', 's185', 's190', 's205'].includes(k) || sdY[k] === LAB_STD_SD[k]) ? 1 : 0, 1);
+  eq('205 — 타자 해를 품은 3개년 · 둘이 2년 안이면 둘 다 · 모두 최신 7년이면 좌', [['2018', '2022'], ['2018', '2019'], ['2022', '2025'], ['', '2012'], ['1983', ''], ['2019', '2021']].map((v) => labStdSdYear(v[0], v[1]).s205).join() === 'R:2016,R:2017,L,R:2010,R:1982,R:2019' ? 1 : 0, 1);
   const sd0 = labStdSdYear('', '');
   eq('연도가 비면 표준과 같다', Object.keys(LAB_STD_SD).every((k) => sd0[k] === LAB_STD_SD[k]) ? 1 : 0, 1);
   const bat = (o) => Object.assign({ id: 'yb', name: '연도타자', role: '타자', position: '타자', subPosition: 'LF', hand: '우', stars: 5,
@@ -2639,7 +2657,7 @@ console.log('\n[연구소 고르기] 연도 반영 표준 점수 — 타자 180 
   eq('임팩트는 이미 연도를 받으므로 그대로', g(imp, 'LF') === labStdGet(ctx, imp, 'LF') ? 1 : 0, 1);
   eq('연도 판이 없으면 표준', labStdYearGet(ctx, null, b18, 'LF', '2018', '2022') === labStdGet(ctx, b18, 'LF') ? 1 : 0, 1);
   const pk = labStdPl(b18, '기아');
-  eq('해가 맞는 타자는 180 · 185 우에서 파워 +2', calcSDBonus(pk, 'LF', labSdState('기아', sdY), LAB_SET_POINT, -1).p - calcSDBonus(pk, 'LF', labSdState('기아', LAB_STD_SD), LAB_SET_POINT, -1).p, 2);
+  eq('해가 맞는 타자는 180 · 185 우 · 205(3개년)에서 파워 +3', calcSDBonus(pk, 'LF', labSdState('기아', sdY), LAB_SET_POINT, -1).p - calcSDBonus(pk, 'LF', labSdState('기아', LAB_STD_SD), LAB_SET_POINT, -1).p, 3);
   const pkP = labStdPl(p22, '기아');
   eq('해가 맞는 투수는 75 우 구위 +3 · 190 우 +1', calcSDBonus(pkP, 'SP1', labSdState('기아', sdY), LAB_SET_POINT, -1).s - calcSDBonus(pkP, 'SP1', labSdState('기아', LAB_STD_SD), LAB_SET_POINT, -1).s, 4);
   eq('변화구는 55 우 +2 · 190 우 +1', calcSDBonus(pkP, 'SP1', labSdState('기아', sdY), LAB_SET_POINT, -1).c - calcSDBonus(pkP, 'SP1', labSdState('기아', LAB_STD_SD), LAB_SET_POINT, -1).c, 3);
@@ -2674,8 +2692,8 @@ console.log('\n[연구소 ⚡ 점수] 실제 셋포로 — 200 이 안 되면 �
   const bat = (o) => Object.assign({ name: '셋포타자', role: '타자', position: '타자', hand: '우', stars: 5, cardType: '골든글러브', team: '기아', year: '2016', power: 100, accuracy: 95, eye: 80, patience: 60 }, o);
   const pit = (o) => Object.assign({ name: '셋포투수', role: '투수', position: '선발', hand: '우', stars: 5, cardType: '골든글러브', team: '기아', year: '2016', change: 100, stuff: 100 }, o);
   const cs = { C: labCard(bat({ id: 's1', subPosition: 'C' }), '기아'), '1B': labCard(bat({ id: 's2', subPosition: '1B' }), '기아'), SP1: labCard(pit({ id: 's3' }), '기아') };
-  const r200 = labRun(cs, '기아'), r199 = labRun(cs, '기아', null, { setPoint: 199 }), r250 = labRun(cs, '기아', null, { setPoint: 250 });
-  eq('안 주면 200', r200.sp, 200);
+  const r200 = labRun(cs, '기아', null, { setPoint: 200 }), r199 = labRun(cs, '기아', null, { setPoint: 199 }), r250 = labRun(cs, '기아', null, { setPoint: 250 });
+  eq('안 주면 205', labRun(cs, '기아').sp, 205);
   eq('199 면 199 로 센다', r199.sp, 199);
   eq('205 를 넘으면 205 에서 멈춘다 (⚡ 실제 덱 — 205 구간, 2026-12-16)', r250.sp, 205);
   eq('200 구간이 빠지면 점수가 내려간다', r199.tiers[0].total < r200.tiers[0].total ? 1 : 0, 1);
@@ -2969,7 +2987,7 @@ console.log('\n[타순 보정] 컨택트히터 1·2번 / 핵타선 3·4·5번 �
     eq('선수 이름 정리 — 옛 이름을 새 이름으로 (다른 옛 이름은 그대로)', np.skill1 === '선봉장(타순O,주루142+)' && np.skill2 === '컨택트히터(타순O)' && np.skill3 === '리그톱플레이어' && np.s1Lv === 8 ? 1 : 0, 1);
     eq('포특 보너스 — 옛 이름으로 넣어 둔 것도 같은 스킬', ptSkillCount(['선봉장(타순배치,주루142+)'], '선봉장(타순O,주루142+)') + ptSkillCount(['컨택트히터(타순배치)'], '컨택트히터(타순O)'), 2);
     eq('포특 보너스 — 다른 옛 이름 맞추기는 그대로 (국대에이스 ≠ 국대에이스(버프X))', ptSkillCount(['국대에이스'], '국대에이스(버프X)'), 0);
-    eq('포특 보너스 — 옛 이름 보너스로도 레벨이 오른다', effSkillLv('선봉장(타순O,주루142+)', 8, true, '골든글러브', 1, '타자', ['선봉장(타순배치,주루142+)']), 9);
+    eq('포특 보너스 — 옛 이름 보너스로도 레벨이 오른다', effSkillLv('선봉장(타순O,주루142+)', 6, true, '골든글러브', 1, '타자', ['선봉장(타순배치,주루142+)']), 7);
   }
 
   /* ── 라인업 점수까지 실제로 타는지 (lineupBat 한 군데만 고쳤으니 여기서 확인한다) ── */
@@ -3121,7 +3139,8 @@ console.log('\n[연구소 표준 점수] 카드 고르기 — 라인업과 상�
   eq('연도 구간은 연도를 비운다', ['s55', 's75', 's180', 's185', 's190'].every((k) => LAB_STD_SD[k] === 'R:') ? 1 : 0, 1);
   eq('110 은 고정하지 않는다', LAB_STD_SD.s110 === undefined ? 1 : 0, 1);
   eq('선택 팀 구간 30·90·150·170 은 좌', ['s30', 's90', 's150', 's170'].every((k) => LAB_STD_SD[k] === 'L') ? 1 : 0, 1);
-  eq('110 을 뺀 32구간을 모두 정했다', Object.keys(LAB_STD_SD).length, 32);
+  eq('110 을 뺀 33구간을 모두 정했다 (205 포함)', Object.keys(LAB_STD_SD).length, 33);
+  eq('205 는 우 · 연도 비움 — 임팩트만 +1', LAB_STD_SD.s205 === 'R:' ? 1 : 0, 1);
   /* 캐시를 거친 빠른 길(labStdGet) — 묶음 덧칠 + 기준 자리 점수 + 자리 차이. 바로 센 값과 같아야 한다
      (2026-10-02 도감 전체 76,468건 대조에서 어긋남 0 — 합을 0.01 에서 맞추기 전에는 .x5 경계에서 0.1 씩 갈렸다) */
   const ctx = labStdCtx('기아');
@@ -3882,6 +3901,15 @@ __setScoreVer('v11');
   eq('망가진 기록 — 등수 0', rankRecOk({ r: 0, t: 8700 }) ? 1 : 0, 0);
   eqs('망가진 기록은 넣을 때 빠진다', rankRecPut([{ t: 1 }, rr], rankRecMake(100, true, 9000, R, at)).map((x) => x.r).join(','), '100,312');
   eq('목록이 배열이 아니어도 된다', rankRecPut(undefined, rr).length, 1);
+  /* 승 · 무 · 패 (선택, 2026-12-22 고객센터 dba2703b) */
+  eqs('승무패를 적으면 함께 남는다', JSON.stringify(rankRecMake(100, true, 9000, R, at, [420, 6, 104])), JSON.stringify({ r: 100, full: true, at, t: 9000, tier: 'in200', safe: true, w: 420, d: 6, l: 104 }));
+  eqs('안 적으면 예전 모양 그대로', JSON.stringify(rankRecMake(100, true, 9000, R, at, null)), JSON.stringify(rankRecMake(100, true, 9000, R, at)));
+  eq('판 수 = 승 + 무 + 패', rankRecGames({ w: 420, d: 6, l: 104 }), 530);
+  eq('안 적은 기록의 판 수는 0', rankRecGames(rr), 0);
+  eqs('모두 비면 없음(null)', JSON.stringify(rankRecWdl('', '', '')), 'null');
+  eqs('무는 비워도 0', JSON.stringify(rankRecWdl('420', '', '110')), '[420,0,110]');
+  eqs('승이나 패만 비면 잘못(false)', JSON.stringify([rankRecWdl('', '3', '110'), rankRecWdl('420', '6', '')]), '[false,false]');
+  eqs('합이 999 를 넘으면 잘못 · 글자도 잘못', JSON.stringify([rankRecWdl('900', '0', '200'), rankRecWdl('a', '0', '1')]), '[false,false]');
 }
 {
   /* 중계 전술 능력치 — 2026년 10월 업데이트 (2026-10-22 사용자 지정): 승리조 분업 +3 · 승리조 적극 +1 · 추격조 적극 +2.
@@ -4820,13 +4848,13 @@ __setScoreVer('v11');
   eq('골글 정확 · 인내 12각 = 9각 + 1', ['정확', '인내'].every((st) => getEnhVal('골든글러브', st, '12각성', 5) - getEnhVal('골든글러브', st, '9각성', 5) === 1) ? 1 : 0, 1);
   eq('9각성 값은 그대로 (파워 31)', getEnhVal('골든글러브', '파워', '9각성', 5), 31);
   eq('표에 셋씩만 붙었다', ['파워', '정확', '선구', '인내', '변화', '구위', '제구', '구속'].every((st) => getEnhVal('골든글러브', st, '12각성', 5) === getEnhVal('골든글러브', st, '9각성', 5) + GG_EXT[st][2]) ? 1 : 0, 1);
-  /* 10 ~ 12각 추정(2026-12-16 사용자: 기존 규칙으로 추론 — 패치 뒤 확인값으로) — 10 선구 · 제구 · 구속, 11 정확 · 변화, 12 파워 · 인내 · 구위
+  /* 10 ~ 12각 — 12-22 in100 시즌 246 게임 상세 창으로 확인(10각 타자 120 · 투수 52장, 11각 55 · 16, 12각 11 · 3). 처음엔 추정(2026-12-16 사용자: 기존 규칙으로 추론 — 패치 뒤 확인값으로) — 10 선구 · 제구 · 구속, 11 정확 · 변화, 12 파워 · 인내 · 구위
      투수 10각 제구 · 구속은 12-16 사용자 게임 확인 */
   eq('확인 — 투수 10각 구속 +1 · 제구 +1', ['구속', '제구'].every((st) => getEnhVal('골든글러브', st, '10각성', 5) - getEnhVal('골든글러브', st, '9각성', 5) === 1) ? 1 : 0, 1);
   eq('투수 12각 = 9각 + 1 (변화 · 구위 · 제구 · 구속)', ['변화', '구위', '제구', '구속'].every((st) => getEnhVal('골든글러브', st, '12각성', 5) - getEnhVal('골든글러브', st, '9각성', 5) === 1) ? 1 : 0, 1);
-  eq('추정 — 11각 정확 +1 · 파워 그대로', (getEnhVal('골든글러브', '정확', '11각성', 5) - getEnhVal('골든글러브', '정확', '9각성', 5)) * 10 + (getEnhVal('골든글러브', '파워', '11각성', 5) - getEnhVal('골든글러브', '파워', '9각성', 5)), 10);
-  eq('추정 — 투수 10각 제구 +1 · 11각 변화 +1 · 12각 구위 +1', [['제구', '10각성'], ['변화', '11각성'], ['구위', '12각성']].every(([st, lv]) => getEnhVal('골든글러브', st, lv, 5) - getEnhVal('골든글러브', st, '9각성', 5) === 1) ? 1 : 0, 1);
-  eq('추정 — 투수 10각 구위 그대로', getEnhVal('골든글러브', '구위', '10각성', 5) - getEnhVal('골든글러브', '구위', '9각성', 5), 0);
+  eq('확인 — 11각 정확 +1 · 파워 그대로', (getEnhVal('골든글러브', '정확', '11각성', 5) - getEnhVal('골든글러브', '정확', '9각성', 5)) * 10 + (getEnhVal('골든글러브', '파워', '11각성', 5) - getEnhVal('골든글러브', '파워', '9각성', 5)), 10);
+  eq('확인 — 투수 10각 제구 +1 · 11각 변화 +1 · 12각 구위 +1', [['제구', '10각성'], ['변화', '11각성'], ['구위', '12각성']].every(([st, lv]) => getEnhVal('골든글러브', st, lv, 5) - getEnhVal('골든글러브', st, '9각성', 5) === 1) ? 1 : 0, 1);
+  eq('확인 — 투수 10각 구위 그대로', getEnhVal('골든글러브', '구위', '10각성', 5) - getEnhVal('골든글러브', '구위', '9각성', 5), 0);
   /* 골글 특훈 4레벨 — 셋포 7 · 특훈 4회(국대와 같은 모형이라 분포 · 0.1% 배분이 국대와 같다) */
   eq('골글 특훈 4회 0.1% 배분 = 국대 4회 (타자 7/5/1/0)', PS_SPEC['bat_골든글러브'].join() === '7,5,1,0' && PS_SPEC['bat_골든글러브'].join() === PS_SPEC['bat_국가대표'].join() ? 1 : 0, 1);
   eq('골글 특훈 4회 0.1% 배분 = 국대 (선발 · 불펜)', ['pit', 'rp'].every((r) => PS_SPEC[r + '_골든글러브'].join() === PS_SPEC[r + '_국가대표'].join()) ? 1 : 0, 1);

@@ -1,6 +1,7 @@
 /** 스쿼드 공유: 구단 테마 + 실제 연구 결과를 합성하는 1080 × 1920 템플릿.
  * 계산/선수 조회에 의존하지 않는다. 미리보기와 실제 다운로드가 같은 렌더러를 쓴다.
  */
+import { saveImage } from './save-image.js';
 export const SQUAD_SIZE = Object.freeze({ width: 1080, height: 1920 });
 const theme = (id, name, english, wordmark, ink, accent, field, paper = '#f8f5e8') =>
   Object.freeze({ id, name, english, wordmark, ink, accent, field, paper });
@@ -245,9 +246,7 @@ export async function downloadSquadImage(data, resolvePhoto) {
     try { canvas.toBlob(b => b ? resolve(b) : reject(new Error('이미지를 만들지 못했습니다. 다시 시도해 주세요.')), 'image/png'); }
     catch { reject(new Error('선수 사진을 불러오지 못했습니다. 새로고침 후 다시 시도해 주세요.')); }
   });
-  const url = URL.createObjectURL(blob), a = document.createElement('a');
   const now = new Date(), date = [now.getFullYear(), String(now.getMonth() + 1).padStart(2, '0'), String(now.getDate()).padStart(2, '0')].join('-');
-  a.href = url; a.download = `스쿼드_${String(data.team || '내덱').replace(/[\\/:*?"<>|]/g, '')}_${date}.png`;
-  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 10000);
+  saveImage(blob, `스쿼드_${String(data.team || '내덱').replace(/[\\/:*?"<>|]/g, '')}_${date}.png`);
   return canvas;
 }

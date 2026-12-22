@@ -37,6 +37,8 @@ import { loadAlerts as verifyLoadAlerts, closeRefresh as verifyCloseRefresh } fr
 import { mergeIntoDeck as verifyMerge, asNewDeck as verifyNewDeck, deckApplied as verifyDeckApplied } from "./verify-apply.js";
 /* 스킬 초성 검색(2026-12-10 고객센터 2a7a064e) · 스킬 등급 표(📋 스킬점수표 아이콘 테두리와 같은 표 — 라인업 · 내 선수 스킬 칸 색, 459150d3) */
 import { hangulIndex, normQuery, splitJamo } from "./hangul-search.js";
+import { saveImage } from "./save-image.js";
+import { GRADE_EXTRA } from "./skill-grade-extra.js";
 import { ICONS as SK_ICONS, GRADES as SK_GRADES } from "./skill-icons.js";
 /* in100 홍보 — 새 판(시즌)을 올리면 IN100_LATEST 를 그 판 id 로 바꾼다 → 왕관 단추 · 메뉴의 NEW 가 다시 붙는다 */
 var IN100_LATEST = "s246", IN100_SEASON = 246;
@@ -442,9 +444,10 @@ var ENHANCE = {
 };
 /* 골든글러브 각성 10 ~ 12레벨 (V.5.08.00 · 2026-12-16) — 9각성 값에 더할 몫(누적, [10각, 11각, 12각]).
    확인된 것: 패치노트 그림 김도영 24(3B) 9 → 10각 선구 · 주루 +1, 12각이면 여섯 능력치 모두 9각 + 1.
-   ⚠ 추정(2026-12-16 사용자: 기존 규칙으로 추론, 패치 뒤 확인값으로 바꾼다) — 1 ~ 9각은 정확 1 · 4 · 7 / 선구 2 · 5 · 8 / 파워 3 · 6 · 9 로 오르고 파워가 늘 묶음 끝이다.
+   ✔ 확인(2026-12-22) — in100 시즌 246 라인업 골글의 게임 상세 창 '각성' 줄: 10각 타자 120 · 투수 52장, 11각 55 · 16장, 12각 11 · 3장이 모두 이 표와 같다.
+   (처음 12-16 추정의 근거) 1 ~ 9각은 정확 1 · 4 · 7 / 선구 2 · 5 · 8 / 파워 3 · 6 · 9 로 오르고 파워가 늘 묶음 끝이다.
      10각이 선구 묶음(선구 · 주루)이었으니 11각 = 정확 · 수비, 12각 = 파워 · 인내 로 본다. 투수는 1 ~ 9각 짝(변화 = 정확 · 제구 = 선구 · 구위 = 파워 · 구속 = 인내)대로
-     10각 제구 · 구속(12-16 사용자 게임 확인 — 처음 추정은 제구 · 지구력), 11각 변화 · 수비, 12각 구위 · 지구력(추정 — 12각이면 여섯 능력치 모두 +1 이라 남은 것).
+     10각 제구 · 구속(12-16 사용자 게임 확인 — 처음 추정은 제구 · 지구력), 11각 변화 · 수비, 12각 구위 · 지구력.
      주루 · 수비 · 지구력은 점수 밖이라 표에 없다 */
 var GG_AWK_EXT = {
   "파워": [0, 0, 1], "정확": [0, 1, 1], "선구": [1, 1, 1], "인내": [0, 0, 1],
@@ -925,10 +928,22 @@ function rankRecOk(x) { return !!x && typeof x === "object" && rankRecNum(x.r) >
 function rankRecSame(rec, total) { return !!rec && Math.abs((Number(rec.t) || 0) - Math.round(total * 10) / 10) < 0.05; }
 function rankRecDay(iso) { var d = new Date(iso); if (isNaN(d.getTime())) return ""; var z = function (v) { return (v < 10 ? "0" : "") + v; }; return z(d.getMonth() + 1) + "-" + z(d.getDate()); }
 /* 기록 하나 — total 은 실제 덱 TOTAL(고점판독 사본 아님), rows 는 지금 쓰는 구간표, at 은 ISO 시각 */
-function rankRecMake(r, full, total, rows, at) {
+/* wdl = [승, 무, 패] (안 적으면 null) — 몇 판을 치른 등수인지 알아야 자료로 쓸 수 있다(500판 이상만 진짜 등수). 고객센터 dba2703b (2026-12-22) */
+function rankRecMake(r, full, total, rows, at, wdl) {
   var tt = rankTierOf(total, rows);
-  return { r: r, full: !!full, at: at, t: Math.round(total * 10) / 10, tier: tt.row ? tt.row.n : "", safe: !!tt.safe };
+  var o = { r: r, full: !!full, at: at, t: Math.round(total * 10) / 10, tier: tt.row ? tt.row.n : "", safe: !!tt.safe };
+  if (Array.isArray(wdl) && wdl.length === 3) { o.w = wdl[0]; o.d = wdl[1]; o.l = wdl[2]; }
+  return o;
 }
+/* 승 · 무 · 패 글자 셋 → [승, 무, 패] · 모두 비면 null · 잘못 적으면 false. 한 시즌은 530판까지라 넉넉히 999 */
+function rankRecWdl(w, d, l) {
+  var s = [w, d, l].map(function (x) { return String(x == null ? "" : x).trim(); });
+  if (!s[0] && !s[1] && !s[2]) return null;
+  if (!s[0] || !s[2] || !s.every(function (x) { return x === "" || /^[0-9]{1,3}$/.test(x); })) return false;
+  var n = s.map(Number), sum = n[0] + n[1] + n[2];
+  return sum >= 1 && sum <= 999 ? n : false;
+}
+function rankRecGames(rec) { return rec && isFinite(rec.w) && isFinite(rec.l) ? (Number(rec.w) || 0) + (Number(rec.d) || 0) + (Number(rec.l) || 0) : 0; }
 /* 목록에 넣기 — 맨 위 기록과 점수가 같으면(같은 덱 그대로 고친 것) 그 자리를 바꾸고,
    점수가 바뀐 뒤 새로 적은 것이면 위에 쌓는다 (지난 기록도 그때 점수와 함께 자료로 남긴다). 최근 RANK_REC_MAX 개까지 */
 function rankRecPut(list, rec) {
@@ -1143,7 +1158,7 @@ function DhNote(p) {
     var nm = pl["skill" + k]; if (!nm || skillBaseName(nm) !== DH_SKILL) continue;
     var to = dhSkillName(nm, pl, p.slot), base = dhSkillName(nm, { subPosition: "DH" }, "DH");
     if (to === base) continue;
-    var lv = effSkillLv(nm, pl["s" + k + "Lv"], isLvManual(pl), cardLvType(pl), k, "타자", p.pts || [], awkLv(pl, k));
+    var lv = effSkillLv(nm, pl["s" + k + "Lv"], isLvManual(pl), cardLvType(pl), k, "타자", p.pts || [], awkLv(pl, k), pl);
     var d = Math.round((getSkillScore(to, lv, "타자") - getSkillScore(base, lv, "타자")) * 100) / 100;
     var why = /계승수비/.test(to) ? "지명타자 자리가 아니라 수비 · 파정선 효과가 빠져요" : "계승 카드(지명타자 포지션 아님)라 OVR 조건이 덜 켜져요";
     bits.push(<span key={k} style={{ color: "var(--t2)" }}>{why + " "}<b style={{ color: "#FFD54F", fontFamily: "var(--m)" }}>{(d > 0 ? "+" : "") + d.toFixed(2)}</b></span>);
@@ -1156,8 +1171,51 @@ function DhNote(p) {
   </div>);
 }
 
+/* 선수 한 명이 받는 리더 영향력 (2026-12-22, 고객센터 0504a4f9 · df31c1a1) — 라인업 선수 수정 창에 리더마다 한 줄.
+   견주는 능력치마다 '리더와의 차이 → 받는 몫'. 능력치를 올리면 차이가 줄어 받던 몫이 빠질 수 있다
+   (예: 주장 20렙 줄은 파워를 견줘 선구 · 파워 · 정확을 준다 → 파워가 2 오르며 문턱을 넘으면 선구가 1 준다. 게임도 같다).
+   sb = calcSDBonus 결과 · nameOf(id) = 선수 이름 */
+var LEAD_KO = { p: ["파", "파워"], a: ["정", "정확"], e: ["선", "선구"], n: ["인", "인내"], run: ["주", "주루"], def: ["수", "수비"], c: ["변", "변화"], s: ["구", "구위"], ctl: ["제", "제구"], vel: ["속", "구속"], sta: ["지", "지구력"] };
+function leaderNoteRows(isBat, mine, src) {
+  return LEADER_TABLE[isBat ? "타자" : "투수"].filter(function (r) { return src.lv >= r.lv; }).map(function (r) {
+    var d = (src.v[r.cmp] || 0) - (mine[r.cmp] || 0), g = {}, next = null;
+    LEADER_STEPS.forEach(function (st, k) { if (d >= st) g[r.gain[k]] = (g[r.gain[k]] || 0) + 1; else if (next === null) next = st - d; });
+    return { cmp: r.cmp, d: d, gain: Object.keys(g).map(function (k) { return LEAD_KO[k][0] + "+" + g[k]; }).join(" "), next: next };
+  });
+}
+function LeaderNote(p) {
+  var sb = p.sb, mine = sb && sb.leadMine, LD = sb && sb._sdState && sb._sdState._lead;
+  if (!mine || !LD) return null;
+  var srcs = p.isBat ? (LD.bat ? [LD.bat] : []) : LD.pit;
+  if (!srcs.length) return null;
+  return (<div style={{ marginBottom: 8, fontSize: 12, lineHeight: 1.7 }}
+    title={"리더보다 6 · 11 · 16 · 21 이상 낮을 때마다 1씩 받아요. 능력치를 올려 차이가 줄면 받던 몫도 줄어서, 강화해도 다른 능력치가 1 덜 오른 것처럼 보일 수 있어요(게임도 같아요)"}>
+    {srcs.map(function (src) {
+      return (<div key={src.id} style={{ display: "flex", alignItems: "baseline", gap: "2px 8px", flexWrap: "wrap", cursor: "help" }}>
+        <span style={{ fontSize: 11, color: "#FFD54F", fontWeight: 700, whiteSpace: "nowrap" }}>{"👑 " + (p.nameOf(src.id) || "리더") + " Lv" + src.lv}</span>
+        {leaderNoteRows(p.isBat, mine, src).map(function (r) {
+          return (<span key={r.cmp} style={{ whiteSpace: "nowrap", color: "var(--td)" }}>{LEAD_KO[r.cmp][1] + " " + (r.d > 0 ? "−" + r.d : r.d < 0 ? "+" + (-r.d) : "같음") + " → "}
+            <b style={{ color: r.gain ? "var(--t1)" : "var(--td)", fontFamily: "var(--m)" }}>{r.gain || "0"}</b></span>);
+        })}
+      </div>);
+    })}
+  </div>);
+}
+
+/* 직접 넣은 레벨에 포특 · 12각 보너스가 이미 들어 있어 다시 더하지 않은 칸 (2026-12-22 — manualSkillLv). 레벨 옆에 '포함' 이라고만 알린다 */
+function lvHasBonus(pl, num, pts) {
+  if (!pl || !isLvManual(pl) || !pl["skill" + num]) return false;
+  var lv = Number(pl["s" + num + "Lv"]) || 0, pt = ptSkillCount(pts, pl["skill" + num]), awk = awkLv(pl, num);
+  return !!lv && manualSkillLv(lv, cardBaseLv(cardLvType(pl), num, pl), pt, awk) < lv + pt + awk;
+}
+function LvInNote(p) {
+  if (!lvHasBonus(p.pl, p.num, p.pts)) return null;
+  return (<span title={"넣은 레벨에 포지션 특훈 보너스" + (awkLv(p.pl, p.num) ? " · 12각성 +2" : "") + "가 이미 들어 있는 것으로 보고 다시 더하지 않았어요 (게임 라인업에 보이는 레벨 기준)"}
+    style={{ fontSize: 10, fontWeight: 700, color: "var(--td)", whiteSpace: "nowrap", flexShrink: 0, cursor: "help" }}>{"포함"}</span>);
+}
+
 /* 골든글러브 12각성 — 각성 스킬 +2 를 받은 칸 고르기 (2026-12-16). 자동 · 직접 지정 레벨 모두에 +2 (직접 넣는 레벨은 각성 전 값) */
-var AWK_SLOT_TIP = "12각성 각성 스킬 — 레벨 +2 를 받은 스킬 칸(게임에서는 무작위). 고른 칸 레벨에 +2 를 더해요(직접 넣은 레벨에도). 레벨을 직접 넣는다면 +2 전 레벨로 넣어 주세요";
+var AWK_SLOT_TIP = "12각성 각성 스킬 — 레벨 +2 를 받은 스킬 칸. 고른 칸 레벨에 +2 를 더해요. 게임 라인업의 카드 상세 창 레벨처럼 +2 가 이미 들어 있는 값을 직접 넣었으면 다시 더하지 않아요";
 function AwkSlotSel(p) {
   var pl = p.pl; if (!pl || pl.cardType !== "골든글러브" || pl.enhance !== "12각성") return null;
   return (<div><div title={AWK_SLOT_TIP} style={{ fontSize: p.fs || 13, color: "var(--td)", marginBottom: p.mb === undefined ? 2 : p.mb }}>{"각성+2"}</div>
@@ -1325,15 +1383,45 @@ function normPlayerList(list){ return Array.isArray(list) ? list.map(normPlayerS
    (처음엔 자동에만 더했으나 예전 선수 · 시트로 넣은 선수가 모두 수동이라 눌러도 안 오름 — 12-16 사용자 제보로 바꿈) */
 var AWK_SKILL_BONUS = 2;
 function awkLv(pl, k) { return pl && pl.cardType === "골든글러브" && pl.enhance === "12각성" && Number(pl.awkSlot) === k ? AWK_SKILL_BONUS : 0; }
-function effSkillLv(name, storedLv, manual, cardType, num, cat, ptSkills, awk){
+/* 직접 넣은 레벨에 포지션 특훈 보너스 · 12각 +2 가 이미 들어 있으면 두 번 더하지 않는다 (2026-12-22 사용자: "포특이 두 번 들어가면 안 되는 거잖아. 계산에서 자동으로 바로잡아 줘").
+   게임 라인업에 보이는 레벨 = 카드 기본 레벨(종류 · 칸마다 고정 — 골글 6 · 6 · 6, 시그 6 · 5 · 5 …) + 포특 보너스 + 12각 +2 (시즌 246 상위 덱 6,358칸 확인).
+   그래서 기본보다 높게 넣은 값은 '게임 화면 레벨'로 본다 — 넣은 값과 (기본 + 보너스) 가운데 큰 쪽. 기본 이하로 넣은 값은 예전처럼 보너스를 더한다.
+   12각 +2 칸을 골랐는데 1 만 높으면 포특만 들어 있는 것으로 보고 +2 는 더한다.
+   사이트 포특에 그 스킬이 없으면(포특을 안 넣은 덱) 넣은 값 그대로 */
+function manualSkillLv(lv, base, pt, awk){
+  var over = lv - base;
+  if(over <= 0 || !(pt + awk)) return lv + pt + awk;
+  if(awk && over < awk) return Math.max(lv, base + pt) + awk;
+  return Math.max(lv, base + pt + awk);
+}
+/* 그 칸의 카드 기본 레벨. pl 을 주면 스킬 순서를 게임과 다르게 넣은 선수(예: 시그 5 · 6 · 5 — 첫 칸 6 이 다른 칸에)를 알아본다 */
+function cardBaseLv(cardType, num, pl){
+  var b = CARD_SKILL_BASE_LV[cardType] || DEFAULT_SKILL_BASE_LV, v = b[num-1] || 5;
+  if(!pl || !((Number(pl["s" + num + "Lv"]) || 0) > v)) return v;
+  for(var k = 1; k <= 3; k++){
+    var o = Number(pl["s" + k + "Lv"]) || 0;
+    if(k !== num && o && o < (b[k-1] || 5) && (b[k-1] || 5) > v) return b[k-1];
+  }
+  return v;
+}
+function effSkillLv(name, storedLv, manual, cardType, num, cat, ptSkills, awk, pl){
   if(!name) return 0;
-  var base = manual
-    ? (storedLv || 0)
-    : ((CARD_SKILL_BASE_LV[cardType] || DEFAULT_SKILL_BASE_LV)[num-1] || 5);
-  if(!base) return 0;   /* 수동인데 레벨을 안 넣었으면 스킬 없는 것으로 본다 */
-  base += ptSkillCount(ptSkills, name) + (awk || 0);
+  if(manual && !storedLv) return 0;   /* 수동인데 레벨을 안 넣었으면 스킬 없는 것으로 본다 */
+  var pt = ptSkillCount(ptSkills, name), base = cardBaseLv(cardType, num, manual ? pl : null);
+  var lv = manual ? manualSkillLv(storedLv, base, pt, awk || 0) : base + pt + (awk || 0);
   var mx = maxSkillLv(name, cat);
-  return mx ? Math.min(base, mx) : base;
+  return mx ? Math.min(lv, mx) : lv;
+}
+
+/* 포지션 특훈 보너스를 뺀 카드 자체 레벨(12각 +2 는 넣음) — 스킬 계산기가 '지금 ↔ 새'를 견줄 때 쓴다.
+   게임 화면 레벨을 직접 넣은 선수는 그 안의 포특 몫을 뺀다. pts = 그 자리 포특 스킬 (2026-12-22) */
+function cardSkillLv(name, pl, cardType, num, cat, pts){
+  var lv = Number(pl["s" + num + "Lv"]) || 0, awk = awkLv(pl, num);
+  if(!isLvManual(pl)) return effSkillLv(name, 0, false, cardType, num, cat, [], awk);
+  if(!name || !lv) return 0;
+  var pt = ptSkillCount(pts, name), mx = maxSkillLv(name, cat);
+  lv = manualSkillLv(lv, cardBaseLv(cardType, num, pl), pt, awk) - pt;
+  return mx ? Math.min(lv, mx) : lv;
 }
 
 function calcBat(pl,lu,sdB){
@@ -1350,9 +1438,9 @@ function calcBat(pl,lu,sdB){
   /* 연구소 티어는 스킬 이름·레벨로 원하는 점수를 정확히 만들 수 없어 점수를 그대로 받는다.
      그 밖에는 늘 undefined 라 예전과 똑같이 스킬 세 칸에서 뽑는다 */
   var ss=lu.ssOverride!==undefined&&lu.ssOverride!==null?lu.ssOverride
-        :getSkillScore(dhSkillName(lu.skill1,pl,sdB&&sdB._slot),effSkillLv(lu.skill1,lu.s1Lv,mn,cardLvType(pl),1,"타자",pts, awkLv(pl, 1)),"타자")
-        +getSkillScore(dhSkillName(lu.skill2,pl,sdB&&sdB._slot),effSkillLv(lu.skill2,lu.s2Lv,mn,cardLvType(pl),2,"타자",pts, awkLv(pl, 2)),"타자")
-        +getSkillScore(dhSkillName(lu.skill3,pl,sdB&&sdB._slot),effSkillLv(lu.skill3,lu.s3Lv,mn,cardLvType(pl),3,"타자",pts, awkLv(pl, 3)),"타자");
+        :getSkillScore(dhSkillName(lu.skill1,pl,sdB&&sdB._slot),effSkillLv(lu.skill1,lu.s1Lv,mn,cardLvType(pl),1,"타자",pts, awkLv(pl, 1), pl),"타자")
+        +getSkillScore(dhSkillName(lu.skill2,pl,sdB&&sdB._slot),effSkillLv(lu.skill2,lu.s2Lv,mn,cardLvType(pl),2,"타자",pts, awkLv(pl, 2), pl),"타자")
+        +getSkillScore(dhSkillName(lu.skill3,pl,sdB&&sdB._slot),effSkillLv(lu.skill3,lu.s3Lv,mn,cardLvType(pl),3,"타자",pts, awkLv(pl, 3), pl),"타자");
   var t=fP*w.p+fA*w.a+fE*w.e+fN*(w.n||0)+ss;
   /* 260814 시트: 좌타 감점 / 흰존·콜존 감점 / 발사각 보너스.
      좌타 감점은 2.5 → 4 (2026-10-12 사용자 지정 — 좌승사자 투수가 늘어 좌타자가 그만큼 더 불리해졌다) */
@@ -1475,9 +1563,9 @@ function calcPit(pl,lu,sdB){
   var ptsP=(sb.ptSkills)||[];
   var mnP=isLvManual(pl);
   var ss=lu.ssOverride!==undefined&&lu.ssOverride!==null?lu.ssOverride
-        :getSkillScore(lu.skill1,effSkillLv(lu.skill1,lu.s1Lv,mnP,cardLvType(pl),1,pt,ptsP, awkLv(pl, 1)),pt)
-        +getSkillScore(lu.skill2,effSkillLv(lu.skill2,lu.s2Lv,mnP,cardLvType(pl),2,pt,ptsP, awkLv(pl, 2)),pt)
-        +getSkillScore(lu.skill3,effSkillLv(lu.skill3,lu.s3Lv,mnP,cardLvType(pl),3,pt,ptsP, awkLv(pl, 3)),pt);
+        :getSkillScore(lu.skill1,effSkillLv(lu.skill1,lu.s1Lv,mnP,cardLvType(pl),1,pt,ptsP, awkLv(pl, 1), pl),pt)
+        +getSkillScore(lu.skill2,effSkillLv(lu.skill2,lu.s2Lv,mnP,cardLvType(pl),2,pt,ptsP, awkLv(pl, 2), pl),pt)
+        +getSkillScore(lu.skill3,effSkillLv(lu.skill3,lu.s3Lv,mnP,cardLvType(pl),3,pt,ptsP, awkLv(pl, 3), pl),pt);
   var wv=w.vel||0;
   var t=fC*w.c+fS*w.s+fCtl*w.ctl+fVel*wv+ss;
   /* 중계 전술(RP_TAC_STAT — 승리조 적극 +1 · 분업 +3 · 추격조 적극 +2, 구버전은 1 · 2 · 1): 인게임 덱 화면 수치에는 안 보이는 상승이라 화면 능력치(fC · fS)에는 넣지 않고
@@ -1549,7 +1637,7 @@ function detectTeamBuffs(slots, pick, sdState) {
       var key = flat.indexOf("국대에이스") >= 0 ? (isBat ? "natBat" : "natPit")
         : (flat.indexOf("포수리드") >= 0 && sl === "C") ? "catchLead" : null;
       if (!key) continue;
-      var lv = effSkillLv(nm, pl["s" + k + "Lv"], mn, cardLvType(pl), k, cat, pts, awkLv(pl, k));
+      var lv = effSkillLv(nm, pl["s" + k + "Lv"], mn, cardLvType(pl), k, cat, pts, awkLv(pl, k), pl);
       if (lv >= 5 && lv > best[key]) best[key] = lv;
     }
   });
@@ -1710,7 +1798,7 @@ function sdLeagueOf(pl, sdState) {
    능력치 키 — 타자 p 파워 · a 정확 · e 선구 · n 인내 · run 주루 · def 수비
               투수 c 변화 · s 구위 · vel 구속 · ctl 제구 · sta 지구력 · def 수비
    점수에는 p·a·e·n·c·s 만 쓴다. 나머지는 인게임과 같은 모양으로 기록만 한다.
-   side — "L" 좌 / "R" 우. 인게임처럼 33구간 모두 택1이다
+   side — "L" 좌 / "R" 우. 인게임처럼 34구간(30 ~ 205) 모두 택1이다
    year — 그쪽을 고르면 연도도 고른다. 임팩트 카드는 어느 연도든 받는다
    who  — 받는 선수 조건 (sdWho). potm: "라이브/스페셜 세트덱 효과 모두 적용" 구간이라
           POTM 으로 뽑힌 선수는 카드 종류와 상관없이 받는다 — 라이브 POTM · 올스타 POTM ·
@@ -2954,7 +3042,7 @@ function useData(userId, sdState, setSdState, curDeckId, curDeckEntry){
    캔버스에 직접 그려서, 창 크기·테마·기기와 상관없이 늘 같은 그림이 나온다.
    (2026-09-23 사용자 확인 — 한 줄 상세형, 잠재력은 풀스윙/장타억제 + 각성) */
 var SHARE_W = 1080, SHARE_H = 1920;
-/* 한 줄 높이 — 타자 9 + 투수 12 = 21 줄에 세트덱 33구간 줄까지 들어가는 값 */
+/* 한 줄 높이 — 타자 9 + 투수 12 = 21 줄에 세트덱 구간 줄까지 들어가는 값 */
 var SHARE_ROW = 58;
 /* 좌·우 색은 앱의 세트덱 버튼과 같게 */
 var SHARE_SIDE = { L: "#FFD54F", R: "#CE93D8", "": "#4a5568" };
@@ -3006,7 +3094,7 @@ function shareSkillCmp(pl, cat, pts) {
   var mn = isLvManual(pl), t = 0;
   for (var k = SHARE_FIXED_FIRST[cardLvType(pl)] ? 2 : 1; k <= 3; k++) {
     var nm = pl["skill" + k];
-    if (nm) t += getSkillScore(nm, effSkillLv(nm, pl["s" + k + "Lv"], mn, cardLvType(pl), k, cat, pts || [], awkLv(pl, k)), cat, true);
+    if (nm) t += getSkillScore(nm, effSkillLv(nm, pl["s" + k + "Lv"], mn, cardLvType(pl), k, cat, pts || [], awkLv(pl, k), pl), cat, true);
   }
   return t;
 }
@@ -3067,7 +3155,8 @@ function lvTip(kind, pl, cat, pct) {
 /* 스킬 등급(국가대표 · 메이저 · 마이너 · 루키 · 아마추어) — 📋 스킬점수표 아이콘 테두리와 같은 표(skill-icons.js) · 같은 색.
    이름 끝 괄호(좌타 · 234249 · 타순X 등)는 빼고 찾는다(iconOf 와 같음). 표에 없는 스킬은 null — 칩 띠는 중립색 */
 function skGradeOf(cat, name) {
-  var a = SK_ICONS[(cat === "타자" ? "타" : "투") + "|" + String(name || "").replace(/\(.*?\)$/, "").replace(/\s+/g, "")];
+  var key = (cat === "타자" ? "타" : "투") + "|" + String(name || "").replace(/\(.*?\)$/, "").replace(/\s+/g, ""), a = SK_ICONS[key];
+  if (!a && GRADE_EXTRA[key]) a = [0, GRADE_EXTRA[key][0]];   /* 그림이 아직 없는 새 스킬 */
   return a && SK_GRADES[a[1]] ? { i: a[1], name: SK_GRADES[a[1]][0], color: "var(--gr" + a[1] + ")" } : null;
 }
 /* 스킬 레벨 상자 색 — 예전 그대로(10 분홍 · 9 보라 · 8 금 · 7 빨강 · 6 하늘 · 5 초록) */
@@ -3204,11 +3293,11 @@ function drawShareCanvas(d) {
   head(y, "자리", ["변화", "구위", "제구", "구속"]); y += 46;
   d.pits.forEach(function(p) { line(y, p.left, p); y += ROW; });
 
-  /* 세트덱 33구간 — 구간 번호 아래 고른 쪽을 색으로. 한 줄에 다 들어간다 */
+  /* 세트덱 구간(지금 34 — 30 ~ 205) — 구간 번호 아래 고른 쪽을 색으로. 한 줄에 다 들어간다 */
   if (d.sd && d.sd.length) {
     y += 30;
     x.textAlign = "left"; x.font = F(22, 500); x.fillStyle = SHARE_COL.t2;
-    x.fillText("세트덱 33구간", PAD, y);
+    x.fillText("세트덱 " + d.sd.length + "구간", PAD, y);
     x.textAlign = "right"; x.font = F(19); x.fillStyle = SHARE_COL.t2;
     x.fillText("좌", R - 52, y); x.fillText("우", R - 16, y);
     x.fillStyle = SHARE_SIDE.L; x.fillRect(R - 46, y - 13, 14, 14);
@@ -3249,17 +3338,16 @@ function drawShareCanvas(d) {
 }
 
 /* 그려서 내려받는다. 파일 이름은 구단과 날짜로 */
+/* 파일 이름에 넣는 오늘 날짜 — toISOString 은 영국 시각이라 아침 9시 전엔 어제 날짜가 됐다 (2026-12-22) */
+function localDay() { var d = new Date(), z = function (v) { return (v < 10 ? "0" : "") + v; }; return d.getFullYear() + "-" + z(d.getMonth() + 1) + "-" + z(d.getDate()); }
 function downloadShareImage(d) {
   var go = function() {
     var cv = drawShareCanvas(d);
-    var name = "전력_" + (d.team || "내덱") + "_" + new Date().toISOString().slice(0, 10) + ".png";
+    var name = "전력_" + (d.team || "내덱") + "_" + localDay() + ".png";
     if (cv.toBlob) {
       cv.toBlob(function(b) {
         if (!b) { alert("이미지를 만들지 못했습니다."); return; }
-        var url = URL.createObjectURL(b);
-        var a = document.createElement("a"); a.href = url; a.download = name;
-        document.body.appendChild(a); a.click(); document.body.removeChild(a);
-        setTimeout(function() { URL.revokeObjectURL(url); }, 4000);
+        saveImage(b, name);   /* 카카오톡 같은 앱 안 브라우저는 그림을 띄워 저장 (save-image.js) */
       }, "image/png");
     } else {
       var a2 = document.createElement("a"); a2.href = cv.toDataURL("image/png"); a2.download = name; a2.click();
@@ -3743,6 +3831,7 @@ function PlayerSelector(p) {
       return pl.position === pitRole;
     }
   });
+  var baseN = candidates.length;   /* 거르기 전 — 이 자리에 설 내 선수가 한 명도 없는지 */
 
   /* Team filter (골든글러브는 필터 무시) */
   if (teamF) {
@@ -3753,9 +3842,9 @@ function PlayerSelector(p) {
 
   /* Text search */
   if (query.trim()) {
-    var q = query.trim().toLowerCase();
+    var q = query.trim().toLowerCase(), qh = normQuery(query);
     candidates = candidates.filter(function(pl) {
-      return pl.name.toLowerCase().indexOf(q) >= 0 || (pl.cardType || "").indexOf(q) >= 0 || (pl.year || "").toString().indexOf(q) >= 0 || (pl.team || "").indexOf(q) >= 0;
+      return pl.name.toLowerCase().indexOf(q) >= 0 || (qh && hangulIndex(pl.name, qh) >= 0) || (pl.cardType || "").indexOf(q) >= 0 || (pl.year || "").toString().indexOf(q) >= 0 || (pl.team || "").indexOf(q) >= 0;
     });
   }
 
@@ -3800,7 +3889,7 @@ function PlayerSelector(p) {
           {/* Search */}
           <div style={{ display: "flex", alignItems: "center", gap: 8, background: "var(--inner)", border: "1px solid var(--bd)", borderRadius: 6, padding: "6px 10px", marginBottom: 8 }}>
             <span style={{ fontSize: 16, opacity: 0.4 }}>{"🔍"}</span>
-            <input type="text" value={query} onChange={function(e) { setQuery(e.target.value); setShowLimit(30); }} placeholder="이름, 카드, 팀 검색..." style={{ flex: 1, background: "transparent", border: "none", color: "var(--t1)", fontSize: 14, outline: "none" }} />
+            <input type="text" value={query} onChange={function(e) { setQuery(e.target.value); setShowLimit(30); }} placeholder="이름(초성 가능), 카드, 팀 검색..." style={{ flex: 1, background: "transparent", border: "none", color: "var(--t1)", fontSize: 14, outline: "none" }} />
             {query && (<button onClick={function() { setQuery(""); }} style={{ background: "none", border: "none", color: "var(--td)", cursor: "pointer", fontSize: 14 }}>{"✕"}</button>)}
           </div>
           {/* Team filter */}
@@ -3824,7 +3913,12 @@ function PlayerSelector(p) {
             <span style={{ fontSize: 14, color: "var(--td)" }}>{"비우기"}</span>
           </div>
           {visible.length === 0 ? (
-            <div style={{ padding: "24px 18px", textAlign: "center", color: "var(--td)", fontSize: 14 }}>{"해당 조건의 선수가 없습니다."}</div>
+            <div style={{ padding: "24px 18px", textAlign: "center", color: "var(--td)", fontSize: 14, lineHeight: 1.6 }}>{baseN ? "해당 조건의 선수가 없습니다." : (<React.Fragment>
+              {/* 여기는 '내 선수'에 넣은 선수만 나온다 — 빈 목록만 보고 고장으로 아는 제보(657f706e, 2026-12-22) */}
+              <div style={{ color: "var(--t1)", fontWeight: 700 }}>{"내 선수에 " + (isBench ? "타자가" : isBatSlot ? (slot === "DH" ? "타자가" : slot + " 선수가") : pitRole + " 투수가") + " 아직 없어요"}</div>
+              <div style={{ fontSize: 12.5, marginTop: 4 }}>{"라인업에는 '내 선수'에 넣어 둔 선수만 나와요"}</div>
+              {p.onGoPlayers && (<button type="button" onClick={p.onGoPlayers} style={{ marginTop: 12, minHeight: 40, padding: "0 16px", fontSize: 13, fontWeight: 800, borderRadius: 8, border: "1px solid var(--acc)", background: "var(--ta)", color: "var(--acc)", cursor: "pointer", fontFamily: "inherit" }}>{"👥 내 선수에서 추가하기"}</button>)}
+            </React.Fragment>)}</div>
           ) : visible.map(function(pl, idx) {
             var statLine;
             if (isBatSlot || isBench) {
@@ -4428,7 +4522,7 @@ function PlayerDBPage(p){
               });
               XL.utils.book_append_sheet(wb3,XL.utils.json_to_sheet(rows2.length>0?rows2:[{}]),ct3+"("+role2+")");
             });});
-            XL.writeFile(wb3,"선수도감_"+new Date().toISOString().slice(0,10)+".xlsx");
+            XL.writeFile(wb3,"선수도감_"+localDay()+".xlsx");
           }} style={{ flex: 1, minWidth: 140, padding: "12px", background: "linear-gradient(135deg,rgba(206,147,216,0.08),rgba(206,147,216,0.02))", border: "1px solid rgba(206,147,216,0.2)", borderRadius: 8, cursor: "pointer", textAlign: "left" }}>
             <div style={{ fontSize: 14, fontWeight: 700, color: "var(--acp)" }}>{"📋 엑셀 내보내기"}</div>
             <div style={{ fontSize: 11, color: "var(--td)", marginTop: 4 }}>{"현재 도감 → 엑셀 다운로드"}</div>
@@ -6678,7 +6772,7 @@ function SetDeckPanel(p) {
       var isR3 = typeof val === "string" && val.startsWith && val.startsWith("R:");
       var r3 = isR3 ? val.split(":")[1] : "";
       return (
-        <div key={k} title={rowTip} style={{ padding: "5px 14px", opacity: active ? 1 : 0.35 }}>
+        <div key={k} id={"sd-row-" + r.sp} title={rowTip} style={{ padding: "5px 14px", opacity: active ? 1 : 0.35 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 4 }}>
             <span style={{ fontSize: 13, fontWeight: 700, fontFamily: "var(--m)", color: "var(--acc)" }}>{r.sp}</span>
           </div>
@@ -6918,13 +7012,16 @@ function RankRecBox(p) {
   var _s = useState(false); var sure = _s[0]; var setSure = _s[1];
   var _m = useState(""); var msg = _m[0]; var setMsg = _m[1];
   var _ok = useState(false); var thanks = _ok[0]; var setThanks = _ok[1];
+  var _w = useState(["", "", ""]); var wdl = _w[0]; var setWdl = _w[1];
   var rNum = rankRecNum(rTxt);
-  var startEdit = function (fresh) { setRTxt(!fresh && rec ? String(rec.r) : ""); setFull(!fresh && rec ? rec.full : null); setSure(false); setMsg(""); setThanks(false); setEditing(true); };
+  var startEdit = function (fresh) { setWdl(!fresh && rankRecGames(rec) ? [String(rec.w), String(rec.d || 0), String(rec.l)] : ["", "", ""]); setRTxt(!fresh && rec ? String(rec.r) : ""); setFull(!fresh && rec ? rec.full : null); setSure(false); setMsg(""); setThanks(false); setEditing(true); };
   var submit = function () {
     if (!rNum) { setMsg("등수를 숫자로 적어 주세요"); return; }
     if (full === null) { setMsg("풀갱했는지 골라 주세요"); return; }
     if (!sure) { setMsg("이 덱 그대로 받은 등수인지 확인해 주세요"); return; }
-    p.onSave(Math.round(rNum), full); setEditing(false); setMsg(""); setThanks(true);
+    var g = rankRecWdl(wdl[0], wdl[1], wdl[2]);
+    if (g === false) { setMsg("승 · 무 · 패를 다시 확인해 주세요 (모르면 모두 비워 두세요)"); return; }
+    p.onSave(Math.round(rNum), full, g); setEditing(false); setMsg(""); setThanks(true);
   };
   var del = function () {
     if (!window.confirm("적어 둔 등수(" + rec.r.toLocaleString() + "위)를 지울까요?")) return;
@@ -6961,6 +7058,17 @@ function RankRecBox(p) {
             })}
           </span>
         </div>
+        <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 8, flexWrap: "wrap", fontSize: 12.5, color: "var(--t2)" }}
+          title={"게임 통계 탭 → 랭킹 챌린지의 승 · 무 · 패예요. 몇 판을 치른 등수인지 알면 예상 구간을 더 정확히 맞출 수 있어요"}>
+          {["승", "무", "패"].map(function (nm, i) {
+            return (<span key={nm} style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+              <input value={wdl[i]} inputMode="numeric" placeholder="0" aria-label={nm + " 수"} maxLength={3}
+                onChange={function (e) { var v = e.target.value.replace(/[^0-9]/g, "").slice(0, 3); setWdl(wdl.map(function (x, k) { return k === i ? v : x; })); setMsg(""); }}
+                style={{ width: 50, boxSizing: "border-box", padding: "6px 7px", fontSize: 16, fontWeight: 700, fontFamily: "var(--m)", textAlign: "right", borderRadius: 8, border: "1px solid var(--bd)", background: "var(--card)", color: "var(--t1)" }} />
+              <span style={{ fontWeight: 700 }}>{nm}</span></span>);
+          })}
+          <span style={{ fontSize: 11.5, color: "var(--td)" }}>{"선택"}</span>
+        </div>
         <label style={{ display: "flex", alignItems: "flex-start", gap: 7, marginTop: 10, fontSize: 12.5, color: "var(--t1)", cursor: "pointer", lineHeight: 1.45 }}>
           <input type="checkbox" checked={sure} onChange={function (e) { setSure(e.target.checked); setMsg(""); }} style={{ marginTop: 2, accentColor: "var(--acc)" }} />
           <span>{"지금 이 덱 그대로 받은 등수예요"}
@@ -6988,6 +7096,7 @@ function RankRecBox(p) {
         <div style={{ display: "flex", alignItems: "baseline", gap: 8, marginTop: 4, flexWrap: "wrap" }}>
           <span style={{ fontSize: 24, fontWeight: 900, fontFamily: "var(--h)", color: "var(--t1)", letterSpacing: 0.3 }}>{rec.r.toLocaleString() + "위"}</span>
           <span style={chip}>{rec.full ? "풀갱" : "덜 함"}</span>
+          {rankRecGames(rec) > 0 && (<span style={{ fontSize: 12, color: "var(--t2)", fontFamily: "var(--m)" }}>{rec.w + "승 " + (rec.d || 0) + "무 " + rec.l + "패"}</span>)}
           <span style={{ fontSize: 12, color: "var(--td)" }}>{rankRecDay(rec.at) + " 적음"}</span>
         </div>
         <div style={{ fontSize: 12.5, color: "var(--t2)", marginTop: 3, lineHeight: 1.5 }}>
@@ -7827,6 +7936,8 @@ function LineupPage(p) {
 
   /* 계산은 최상위 lineupBat/lineupPit/calcLineupTotal 이 한다. 화면은 값만 넘긴다 */
   var luOpts = lineupOpts(sdState, totalSP);
+  /* 셋포 205 를 넘겼는데 205 구간을 안 고른 덱 — 12-20 저장 덱 3,397벌 중 2,063벌이 그랬다(가운데 32점). TOTAL 아래에 알리고 누르면 그 줄로 간다 (2026-12-22) */
+  var sd205 = sdSideOf(sdPick(sdState, 205)), sd205Miss = totalSP >= 205 && (!sd205.side || (sd205.side === "R" && !sd205.year));
   /* 베스트 라인업 (bestLineup) — 실제 덱(선수 · 라인업 · 덱 설정)으로 센다. 고점판독 중에는 쓰지 않는다.
      적용하면 주전 타자 9칸과 타순을 바꾸고(후보 칸 · 투수는 그대로), 바로 전 상태를 sdState.bestUndo { v, lm, sd, gain, after, to } 에 남겨
      '↩ 되돌리기'로 돌아갈 수 있게 한다. 안내 줄은 주전 9칸 · 타순이 적용한 그 상태(to)일 때만 보인다 (후보로 셋포를 맞춰도 그대로) */
@@ -7954,7 +8065,7 @@ function LineupPage(p) {
   var barMaxOf = function(list) { var m = 0; list.forEach(function(v) { if (v > m) m = v; }); return Math.max(120, Math.ceil(m * 1.04)); };
   var batBarMax = barMaxOf(lBats.map(function(x) { if (!x.pl) return 0; var c = calcBatSD(x.pl, x.slot); return Math.max(c.power, c.accuracy, c.eye, c.patience || 0); }));
   /* 스킬분해 — 줄마다 스킬 몫 · 막대 기준은 합친 값의 최댓값 */
-  var batSkillsOf = function (pl, slot, idx) { var oa = orderAdjust(pl, idx), ep = dhPl(oa ? oa.pl : pl, slot); return [1,2,3].map(function (k) { var nm = ep["skill" + k]; if (!nm) return null; return [nm, effSkillLv(nm, pl["s"+k+"Lv"], isLvManual(pl), cardLvType(pl), k, "타자", (sdState["pts_" + slot] || []), awkLv(pl, k))]; }).filter(Boolean); };
+  var batSkillsOf = function (pl, slot, idx) { var oa = orderAdjust(pl, idx), ep = dhPl(oa ? oa.pl : pl, slot); return [1,2,3].map(function (k) { var nm = ep["skill" + k]; if (!nm) return null; return [nm, effSkillLv(nm, pl["s"+k+"Lv"], isLvManual(pl), cardLvType(pl), k, "타자", (sdState["pts_" + slot] || []), awkLv(pl, k), pl)]; }).filter(Boolean); };
   var batSplitMax = skSplit ? barMaxOf(lBats.map(function (x, i) { if (!x.pl) return 0; var c = calcBatSD(x.pl, x.slot), d = skillSplitOf(batSkillsOf(x.pl, x.slot, i), "타자").d; return Math.max(c.power + d["파"], c.accuracy + d["정"], c.eye + d["선"], (c.patience || 0) + d["인"]); })) : 0;
 
 
@@ -7967,7 +8078,7 @@ function LineupPage(p) {
 
   var pitBarMax = barMaxOf(allPitSlots.map(function(x) { if (!x.pl) return 0; var c = calcPitSD(x.pl, x.slot); return Math.max(c.change, c.stuff, c.control || 0, c.speed || 0); }));
   var pitCatSplit = function (pl) { return pl.position === "선발" ? "선발" : pl.position === "마무리" ? "마무리" : "중계"; };
-  var pitSkillsOf = function (pl, slot) { var pc = pitCatSplit(pl); return [1,2,3].map(function (k) { var nm = pl["skill" + k]; if (!nm) return null; return [nm, effSkillLv(nm, pl["s"+k+"Lv"], isLvManual(pl), cardLvType(pl), k, pc, (sdState["pts_" + slot] || []), awkLv(pl, k))]; }).filter(Boolean); };
+  var pitSkillsOf = function (pl, slot) { var pc = pitCatSplit(pl); return [1,2,3].map(function (k) { var nm = pl["skill" + k]; if (!nm) return null; return [nm, effSkillLv(nm, pl["s"+k+"Lv"], isLvManual(pl), cardLvType(pl), k, pc, (sdState["pts_" + slot] || []), awkLv(pl, k), pl)]; }).filter(Boolean); };
   var pitSplitMax = skSplit ? barMaxOf(allPitSlots.map(function (x) { if (!x.pl) return 0; var c = calcPitSD(x.pl, x.slot), d = skillSplitOf(pitSkillsOf(x.pl, x.slot), pitCatSplit(x.pl)).d; return Math.max((c.speed || 0) + d["속"], c.change + d["변"], c.stuff + d["구"], (c.control || 0) + d["제"]); })) : 0;
 
 
@@ -8010,7 +8121,7 @@ function LineupPage(p) {
   /* 내 실제 등수 — 이 덱의 기록(최근 것부터, 서버 sd_state.rankRec[덱id]). 적는 순간의 실제 TOTAL(고점판독 중이어도 실제 덱) · 예상 구간을 함께 남긴다 */
   var rankRecs = Array.isArray(p.rankRecs) ? p.rankRecs.filter(rankRecOk) : [];
   var rankRec = rankRecs[0] || null;
-  var saveRankRec = p.saveRankRec ? function (r, full) { p.saveRankRec(rankRecPut(rankRecs, rankRecMake(r, full, realTotal, rankRows, new Date().toISOString()))); } : null;
+  var saveRankRec = p.saveRankRec ? function (r, full, wdl) { p.saveRankRec(rankRecPut(rankRecs, rankRecMake(r, full, realTotal, rankRows, new Date().toISOString(), wdl))); } : null;
   var delRankRec = p.saveRankRec ? function () { p.saveRankRec(rankRecs.slice(1)); } : null;
   var rankTile = lineupFull ? (<RankTierTile mobile={mob} rows={rankRows} score={totalScore} peak={peakOn} miss={rankMiss} rec={rankRec} real={realTotal} canRec={!!saveRankRec} onOpen={function () { setRankOpen(true); }} />) : null;
   /* 불펜 상자는 등판 차례대로 (조마다 이어 붙인 순서라 상자가 조별로 잘라 쓴다) */
@@ -8034,10 +8145,13 @@ function LineupPage(p) {
   var miniIn = function(id, field, val, color, max) {
     return (<input type="number" value={val || 0} onFocus={numSelectOnFocus} onChange={function(e) { numTrimZero(e.target); var v = parseInt(e.target.value) || 0; if (max) v = Math.min(max, Math.max(0, v)); updatePl(id, field, v); }} style={{ width: 34, padding: "2px 1px", textAlign: "center", background: "var(--inner)", border: "1px solid " + (color || "var(--bd)") + "44", borderRadius: 3, color: color || "var(--t1)", fontSize: 12, fontFamily: "var(--m)", fontWeight: 700, outline: "none" }} />);
   };
+  var nameOfId = function(id) { var x = players.filter(function(q) { return q.id === id; })[0]; return x ? (x.name || (mergePl(x) || {}).name || "") : ""; };
   var skillInput = function(pl, num) {
     var opts = getSkillOpts(pl);
     var nameField = "skill" + num; var lvField = "s" + num + "Lv";
     var skCat = getSkillCat(pl);
+    var skSlot = Object.keys(lm).filter(function(s) { return lm[s] === pl.id; })[0] || "", skPts = sdState["pts_" + skSlot] || [];
+    var skEff = effSkillLv(pl[nameField], pl[lvField], isLvManual(pl), cardLvType(pl), num, skCat, skPts, awkLv(pl, num), pl);
     /* 국가대표 전용 스킬은 인게임 규칙상 6레벨이 상한이다 */
     var lvCap = isNatOnlySkill(pl[nameField], skCat) ? 6 : 0;
     var lvShown = lvCap ? Math.min(pl[lvField] || 0, lvCap) : (pl[lvField] || 0);
@@ -8061,8 +8175,9 @@ function LineupPage(p) {
           {[0,5,6,7,8,9,10].filter(function(v) { return v === 0 || !lvCap || v <= lvCap; })
             .map(function(v) { return (<option key={v} value={v} style={{background:"#1e293b",color:v===0?"#94a3b8":c}}>{v === 0 ? "-" : "Lv" + v}</option>); })}
         </select>
-        {awkLv(pl, num) > 0 && (<span title={"12각성 각성 스킬 +" + awkLv(pl, num) + " — 점수에는 이 칸 레벨에 +" + awkLv(pl, num) + " 해서 들어가요"}
-          style={{ fontSize: 10, fontWeight: 800, color: "#FFA726", whiteSpace: "nowrap" }}>{"+" + awkLv(pl, num)}</span>)}
+        {!!pl[nameField] && skEff > lvShown && (<span title={[ptSkillCount(skPts, pl[nameField]) ? "포지션 특훈 스킬 보너스 +" + ptSkillCount(skPts, pl[nameField]) : "", awkLv(pl, num) ? "12각성 각성 스킬 +" + awkLv(pl, num) : ""].filter(Boolean).join(" · ") + " → 점수에는 Lv" + skEff}
+          style={{ fontSize: 10, fontWeight: 800, color: "#FFA726", whiteSpace: "nowrap" }}>{"→" + skEff}</span>)}
+        <LvInNote pl={pl} num={num} pts={skPts} />
       </div>
     );
   };
@@ -8154,7 +8269,7 @@ function LineupPage(p) {
           {mob && (<div style={{ gridColumn: "1 / -1", display: "flex", flexDirection: "column", gap: 6, marginTop: 2, minWidth: 0 }}>
             {!skSplit && (<div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 5 }}>
               {[1,2,3].map(function(k){ var nm = epl["skill" + k]; if(!nm) return null;
-                return (<MiniSk key={k} name={nm} cat="타자" lv={effSkillLv(nm, pl["s"+k+"Lv"], isLvManual(pl), cardLvType(pl), k, "타자", (sdState["pts_" + slot] || []), awkLv(pl, k))} />); })}
+                return (<MiniSk key={k} name={nm} cat="타자" lv={effSkillLv(nm, pl["s"+k+"Lv"], isLvManual(pl), cardLvType(pl), k, "타자", (sdState["pts_" + slot] || []), awkLv(pl, k), pl)} />); })}
             </div>)}
             <div style={{ display: "grid", gridTemplateColumns: "1.15fr 1fr 0.85fr", gap: 8, paddingTop: 6, borderTop: "1px solid var(--bd)" }}>
               <LvCell label="훈" value={<LvNums items={[[pl.trainP || 0, "#EF5350"], [pl.trainA || 0, "#42A5F5"], [pl.trainE || 0, "#66BB6A"], [pl.trainN || 0, "#FFA726"]]} />} pct={lvTr} tip={lvTip("tr", pl, "타자", lvTr)} />
@@ -8176,7 +8291,7 @@ function LineupPage(p) {
             <div className="skcol" style={Object.assign({ display: "flex", flexDirection: "column", gap: 4, overflow: "hidden" }, skHide)}>
               {[1,2,3].map(function(k){
                 var nm = epl["skill" + k]; if(!nm) return null;
-                var lv = effSkillLv(nm, pl["s"+k+"Lv"], isLvManual(pl), cardLvType(pl), k, "타자", (sdState["pts_" + slot] || []), awkLv(pl, k));
+                var lv = effSkillLv(nm, pl["s"+k+"Lv"], isLvManual(pl), cardLvType(pl), k, "타자", (sdState["pts_" + slot] || []), awkLv(pl, k), pl);
                 var nb = natSkillMismatch(nm, "타자", pl.cardType) ? "국가대표 전용 스킬입니다. 지금 카드 종류에는 붙을 수 없으니 확인해 주세요" : "";
                 return (<SkBadge key={k} name={nm} cat="타자" lv={lv} note={nb} wide={true} />);
               })}
@@ -8198,6 +8313,7 @@ function LineupPage(p) {
         {isSel && (<div style={{ padding: "8px 14px", background: "rgba(255,213,79,0.02)", borderBottom: "1px solid var(--bd)" }}>
           {oAdj && (<div style={{ marginBottom: 8 }}><OrderNote adj={oAdj} /></div>)}
           <DhNote pl={pl} slot={slot} pts={sdState["pts_" + slot]} />
+          <LeaderNote isBat={true} sb={calcSDBonus(epl, slot, sdCalc, totalSP, idx)} nameOf={nameOfId} />
           {/* 사진 선택 UI */}
           {(function(){
             var photos = getPhotos(pl.name,pl.team);
@@ -8327,7 +8443,7 @@ function LineupPage(p) {
             {!skSplit && (<div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 5 }}>
               {[1,2,3].map(function(k){ var nm = pl["skill" + k]; if(!nm) return null;
                 var pcat = pl.position === "선발" ? "선발" : pl.position === "마무리" ? "마무리" : "중계";
-                return (<MiniSk key={k} name={nm} cat={pcat} lv={effSkillLv(nm, pl["s"+k+"Lv"], isLvManual(pl), cardLvType(pl), k, pcat, (sdState["pts_" + slot] || []), awkLv(pl, k))} />); })}
+                return (<MiniSk key={k} name={nm} cat={pcat} lv={effSkillLv(nm, pl["s"+k+"Lv"], isLvManual(pl), cardLvType(pl), k, pcat, (sdState["pts_" + slot] || []), awkLv(pl, k), pl)} />); })}
             </div>)}
             <div style={{ display: "grid", gridTemplateColumns: "1.15fr 1fr 0.85fr", gap: 8, paddingTop: 6, borderTop: "1px solid var(--bd)" }}>
               <LvCell label="훈" value={<LvNums items={[velMissing(pl, sdState) ? ["?", CTL_MISS_COLOR] : [pl.trainVel || 0, VEL_COLOR], [pl.trainC || 0, "#AB47BC"], [pl.trainS || 0, "#FF7043"], ctlMissing(pl) ? ["?", CTL_MISS_COLOR] : [pl.trainCtl || 0, "#26A69A"]]} />}
@@ -8351,7 +8467,7 @@ function LineupPage(p) {
               {[1,2,3].map(function(k){
                 var nm = pl["skill" + k]; if(!nm) return null;
                 var pcat = pl.position === "선발" ? "선발" : pl.position === "마무리" ? "마무리" : "중계";
-                var lv = effSkillLv(nm, pl["s"+k+"Lv"], isLvManual(pl), cardLvType(pl), k, pcat, (sdState["pts_" + slot] || []), awkLv(pl, k));
+                var lv = effSkillLv(nm, pl["s"+k+"Lv"], isLvManual(pl), cardLvType(pl), k, pcat, (sdState["pts_" + slot] || []), awkLv(pl, k), pl);
                 /* 자리를 옮기면 변형이 안 맞게 된다 — 옮긴 자리에서 바로 보이게 */
                 var hint = skillSlotHint(nm, slotGroupOf(slot, sdState.bpcIdx, sdState.isWinSplit, rpOrd), pcat);
                 var nb = natSkillMismatch(nm, pcat, pl.cardType) ? "국가대표 전용 스킬입니다. 지금 카드 종류에는 붙을 수 없으니 확인해 주세요" : "";
@@ -8372,6 +8488,7 @@ function LineupPage(p) {
           </React.Fragment>)}
         </div>
         {isSel && (<div style={{ padding: "8px 14px", background: "rgba(206,147,216,0.03)", borderBottom: "1px solid var(--bd)" }}>
+          <LeaderNote isBat={false} sb={calcSDBonus(pl, slot, sdCalc, totalSP)} nameOf={nameOfId} />
           {/* 사진 선택 UI */}
           {(function(){
             var photos = getPhotos(pl.name,pl.team);
@@ -8505,6 +8622,9 @@ function LineupPage(p) {
               style={{ fontSize: 12, color: "var(--td)", fontFamily: "var(--m)", marginTop: 1, cursor: "help" }}>{"구버전 " + oldTotal.toFixed(1)}</div>)}
             {trainMissN > 0 && (<div title={"훈련이 빈 선수 — " + trainMissTip + ". 훈련은 0일 수 없어서 비어 있으면 TOTAL 이 실제보다 낮게 나와요. 주황색 '?' 가 있는 칸을 넣어 주세요."}
               style={{ fontSize: 12, color: CTL_MISS_COLOR, fontWeight: 700, marginTop: 2, cursor: "help" }}>{"훈련 미입력 " + trainMissN + "명"}</div>)}
+            {sd205Miss && (<button type="button" onClick={function () { setSdOpen(true); setTimeout(function () { var r = document.getElementById("sd-row-205"); if (r) r.scrollIntoView({ block: "center", behavior: "smooth" }); }, 350); }}
+              title={"총 셋포가 205 를 넘어서 새 구간을 고를 수 있어요 — 최신 7년 선수 +1 또는 이어진 3개년 선수 +1(임팩트는 늘 받아요). 누르면 세트덱 창이 열려요. 창의 '자동 최적화'로 골라도 돼요"}
+              style={{ display: "block", marginLeft: mob ? 0 : "auto", marginTop: 3, padding: "2px 8px", fontSize: 12, fontWeight: 700, color: CTL_MISS_COLOR, background: "transparent", border: "1px solid " + CTL_MISS_COLOR + "66", borderRadius: 6, cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap" }}>{"세트덱 205 안 고름 ›"}</button>)}
             {peakOn && (<div style={{ fontSize: 12, color: "var(--td)", fontFamily: "var(--m)" }}>{"현실 " + realTotal.toFixed(1) + " "}<span style={{ color: "#4ade80", fontWeight: 700 }}>{(totalScore >= realTotal ? "+" : "") + (totalScore - realTotal).toFixed(1)}</span></div>)}
           </div>
           {mob && rankTile}
@@ -8649,7 +8769,7 @@ function LineupPage(p) {
 
       {/* Player Selector Popup */}
       {pickerSlot && (
-        <PlayerSelector slot={pickerSlot} lineupMap={lm} players={players.map(function(pl){return mergePl(pl)||pl;})} onSelect={function(pid) { assignSlot(pickerSlot, pid); }} onClose={function() { setPickerSlot(null); }} />
+        <PlayerSelector slot={pickerSlot} lineupMap={lm} players={players.map(function(pl){return mergePl(pl)||pl;})} onSelect={function(pid) { assignSlot(pickerSlot, pid); }} onClose={function() { setPickerSlot(null); }} onGoPlayers={p.onGoPlayers ? function() { setPickerSlot(null); p.onGoPlayers(); } : null} />
       )}
     </div>
   );
@@ -10288,7 +10408,7 @@ function LockerRoomPage(p) {
             var data = { players: players, lineupMap: lm, sdState: sdState, skills: p.skills, version: 10, exportDate: new Date().toISOString() };
             var blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
             var url = URL.createObjectURL(blob);
-            var a = document.createElement("a"); a.href = url; a.download = "deck-backup-" + new Date().toISOString().slice(0,10) + ".json"; a.click(); URL.revokeObjectURL(url);
+            var a = document.createElement("a"); a.href = url; a.download = "deck-backup-" + localDay() + ".json"; a.click(); URL.revokeObjectURL(url);
           }} style={{ padding: "12px", background: "linear-gradient(135deg,rgba(76,175,80,0.08),rgba(76,175,80,0.02))", border: "1px solid rgba(76,175,80,0.2)", borderRadius: 8, cursor: "pointer", textAlign: "left" }}>
             <div style={{ fontSize: 14, fontWeight: 700, color: "#4CAF50" }}>{"📥 JSON 백업 내보내기"}</div>
             <div style={{ fontSize: 11, color: "var(--td)", marginTop: 4 }}>{"선수, 라인업, 세트덱, 스킬 전체 데이터"}</div>
@@ -10757,7 +10877,7 @@ function labSetOf(team, c) {
 }
 /* 실제 덱 조건 — 셋포(후보 포함) · 시너지(임팩 · 시그 · 라이브류 = 라이브 + 국대 + 올스타, 라인업 + 후보) ·
    국대에이스(후보의 국대 타자 · 중계의 국대 투수 — 연구소 카드는 스킬이 없어 자리로 본다, 10-26 사용자).
-   ⚡ 점수(labRun opt.real)도 이 값대로 센다: 셋포 200 에서 멈춤 · 모자란 시너지는 빼고 · 국대에이스는 있으면 6렙 */
+   ⚡ 점수(labRun opt.real)도 이 값대로 센다: 셋포 205 에서 멈춤 · 모자란 시너지는 빼고 · 국대에이스는 있으면 6렙 */
 function labRealCounts(team, slots, bench) {
   var out = { sp: 0, imp: 0, sig: 0, lt: 0, natPit: 0, natBat: 0, n: 0 };
   var one = function (id, sl) {
@@ -10844,11 +10964,20 @@ function labPickWarn(team, slots, sl, sp, now) {
 }
 /* 고르기 목록의 '연도 반영' (2026-10-26 사용자: 표준 점수에 연도를 넣어 줄 세우기).
    표준 세트덱(LAB_STD_SD)은 연도 구간을 '연도 쪽 · 연도 비움'으로 둬서 임팩트만 연도 보너스를 받는다.
-   여기서는 쪽은 그대로 두고 연도만 채운다 — 180 · 185 = 타자 연도, 55 · 75 · 190 = 투수 연도 (75 는 표준에서 투수 쪽).
+   여기서는 쪽은 그대로 두고 연도만 채운다 — 180 · 185 = 타자 연도, 55 · 75 · 190 = 투수 연도 (75 는 표준에서 투수 쪽), 205 = labStd205.
    연도가 비면 예전 표준 점수와 같다 */
+/* 205(V.5.08.00) 를 연도 반영으로 볼 때 — 해가 모두 최신 7년 안이면 좌, 아니면 타자 해(없으면 투수 해)를 품은 3개년. 둘이 2년 안이면 둘 다 품는다.
+   해가 없으면 표준(우 · 연도 비움 → 임팩트만) (2026-12-22) */
+function labStd205(batYear, pitYear) {
+  var ys = [+batYear || 0, +pitYear || 0].filter(function (y) { return y > 0; });
+  if (!ys.length) return LAB_STD_SD.s205;
+  if (ys.every(function (y) { return y >= SD_RECENT_YEAR - 6; })) return "L";
+  var hi = Math.max.apply(null, ys), y = hi - Math.min.apply(null, ys) <= 2 ? hi : ys[0];
+  return "R:" + Math.min(Math.max(1982, y - 2), SD_RECENT_YEAR - 2);
+}
 function labStdSdYear(batYear, pitYear) {
   var b = batYear ? String(batYear) : "", q = pitYear ? String(pitYear) : "";
-  return Object.assign({}, LAB_STD_SD, { s55: "R:" + q, s75: "R:" + q, s180: "R:" + b, s185: "R:" + b, s190: "R:" + q });
+  return Object.assign({}, LAB_STD_SD, { s55: "R:" + q, s75: "R:" + q, s180: "R:" + b, s185: "R:" + b, s190: "R:" + q, s205: labStd205(b, q) });
 }
 function labStdCtxYear(teamName, batYear, pitYear) {
   return { team: teamName, sd: labSdState(teamName, labStdSdYear(batYear, pitYear)), ov: {}, base: {}, off: {} };
@@ -10942,7 +11071,7 @@ function rcDeckSnapshot(players, lm, sdState) {
     var mn = isLvManual(p), pts = (sdB && sdB.ptSkills) || [], out = [];
     [[lu.skill1, lu.s1Lv, 1], [lu.skill2, lu.s2Lv, 2], [lu.skill3, lu.s3Lv, 3]].forEach(function (x) {
       if (!x[0]) return;
-      var lv = effSkillLv(x[0], x[1], mn, cardLvType(p), x[2], cat, pts, awkLv(p, x[2]));
+      var lv = effSkillLv(x[0], x[1], mn, cardLvType(p), x[2], cat, pts, awkLv(p, x[2]), p);
       if (lv > 0) out.push([skillTableName(x[0], cat), lv]);   /* 레벨 0 = 효과 없음 — 엔진에 보내지 않는다(12-06 실제 덱 점검: 타자 678 · 투수 1,236칸) · 이름은 사이트 점수 계산과 같은 이름으로(옛 이름 · 띄어쓰기 — 언터처블 → 언터쳐블 등, 12-07) */
     });
     return out;
@@ -11591,7 +11720,7 @@ function LabPage(p) {
           <div style={{ fontSize: 10.5, color: "var(--td)", marginTop: 6 }}>
             {tab === "use" ? team + " 상위 덱 " + useN + "개(" + LAB_USAGE_AT + " 기준)에서 이 자리에 쓴 비율 · 오른쪽은 표준 점수"
               : tab === "set" ? "셋포 높은 순 — 후보는 셋포 · 시너지에만 들어가요"
-              : "표준 점수순 — 훈재분 · 특훈 · 스킬 · 잠재력 상위 0.1% · 세트덱 200 고정 · " + ((isBat ? yb : yp) ? (isBat ? yb : yp) + " 카드는 연도 보너스 포함" : "연도 보너스 없음")
+              : "표준 점수순 — 훈재분 · 특훈 · 스킬 · 잠재력 상위 0.1% · 세트덱 205 고정 · " + ((isBat ? yb : yp) ? (isBat ? yb : yp) + " 카드는 연도 보너스 포함" : "연도 보너스 없음")
                 + " · 타팀 시그 · 임팩 · 국대는 FA · WC 로 쳐서 " + (/^SP/.test(pickSlot) ? "2장" : "1장") + ", 골글은 " + (/^SP/.test(pickSlot) ? "5장" : "3장") + "까지 (검색하면 다 나와요)"}
           </div>
         </div>
@@ -11665,7 +11794,7 @@ function LabPage(p) {
   /* 점수 카드 알림 — ⚡ 점수가 실제 덱 조건으로 깎인 것 (셋포 200 안 됨 · 빠진 시너지 · 국대에이스 없음, 10-26 사용자) */
   var scoreWarn = res ? (function () {
     var out = [];
-    if (res.sp < LAB_SET_POINT) out.push("셋포 " + res.sp + " 로 계산 — " + LAB_SET_POINT + " 이 안 돼 그 위 구간은 빠졌어요" + (benchN < LAB_BENCH_N ? " (후보 칸을 채워 보세요)" : ""));
+    if (res.sp < LAB_SP_MAX) out.push("셋포 " + res.sp + " 로 계산 — " + LAB_SP_MAX + " 가 안 돼 그 위 구간은 빠졌어요" + (benchN < LAB_BENCH_N ? " (후보 칸을 채워 보세요)" : ""));
     var c = res.cond;
     if (c) {
       var syn = [];
@@ -11719,8 +11848,8 @@ function LabPage(p) {
               background: "rgba(255,167,38,0.14)", border: "1px solid #FFA726", color: "#FFA726", whiteSpace: "nowrap" }}>
             {"역시너지 모든 능력치 −" + limits.anti}
           </span>)}
-        {real.n > 0 && condChip("셋포 " + real.sp + " (후보 포함)", real.sp >= LAB_SET_POINT,
-          "라인업과 후보를 합친 실제 셋포예요. ⚡ 점수도 이 셋포로 셉니다 — " + LAB_SET_POINT + " 이 안 되면 그 위 구간은 빠져요")}
+        {real.n > 0 && condChip("셋포 " + real.sp + " (후보 포함)", real.sp >= LAB_SP_MAX,
+          "라인업과 후보를 합친 실제 셋포예요. ⚡ 점수도 이 셋포로 셉니다 — " + LAB_SP_MAX + " 가 안 되면 그 위 구간은 빠져요")}
         {real.n > 0 && condChip("시너지 임 " + real.imp + " · 시 " + real.sig + " · 라 " + real.lt, real.imp >= 5 && real.sig >= 5 && real.lt >= 7,
           "카드 시너지 — 임팩트 5 · 시그니처 5 · 라이브류(라이브 + 국대 + 올스타) 7 장 (라인업 + 후보). ⚡ 점수도 이 장수대로 — 모자란 시너지는 빼고 셉니다")}
         {real.n > 0 && condChip("국대에이스 투 " + real.natPit + " · 타 " + real.natBat, real.natPit >= 1 && real.natBat >= 1,
@@ -11756,7 +11885,7 @@ function LabPage(p) {
   );
   var btnRun = (
     <button onClick={run} disabled={busy}
-      title="세트덱 200 기준으로 구간 좌·우를 자동 최적화하고, 타순도 자동으로 잡아 세 티어 점수를 냅니다"
+      title="라인업 + 후보의 실제 셋포(205 까지)로 구간 좌·우를 자동 최적화하고, 타순도 자동으로 잡아 세 티어 점수를 냅니다"
       style={{ marginLeft: "auto", padding: "6px 14px", fontSize: 13, fontWeight: 800,
         background: busy ? "var(--inner)" : "linear-gradient(135deg,#FFD54F,#FF8F00)", border: "none", borderRadius: 6,
         color: busy ? "var(--td)" : "#1a1a1a", cursor: busy ? "default" : "pointer", whiteSpace: "nowrap" }}>
@@ -11786,7 +11915,7 @@ function LabPage(p) {
   ) : null;
   var detailsLine = res ? (
     <div style={{ fontSize: 11, color: "var(--td)", margin: mob ? "0 0 8px" : "-4px 0 10px", lineHeight: 1.6 }}>
-      {"세트덱 " + res.sp + (res.sp < LAB_SET_POINT ? "(200 안 됨)" : "") + " · 불펜 1/1/4 기본 · 포수리드 6렙 · 국대에이스 "
+      {"세트덱 " + res.sp + (res.sp < LAB_SP_MAX ? "(205 안 됨)" : "") + " · 불펜 1/1/4 기본 · 포수리드 6렙 · 국대에이스 "
         + (res.cond ? "타 " + (res.cond.natBat === "6렙" ? "6렙" : "없음") + " · 투 " + (res.cond.natPit === "6렙" ? "6렙" : "없음") : "6렙")
         + " · 시너지 " + (res.cond ? ([res.cond.synImpact && "임팩", res.cond.synSig && "시그", res.cond.synLive && "라이브"].filter(Boolean).join("·") || "없음") : "모두 적용") + " · 타순 자동"
         + (res.limits.anti ? " · 역시너지 모든 능력치 −" + res.limits.anti + " 반영" : "")}
@@ -11855,7 +11984,7 @@ function LabPage(p) {
     </div>
   );
   /* 폰 위쪽 — 제목 · 구단 · 불러오기 한 줄, 점수 · ⚡ 한 줄, 칩 한 줄(실제 덱 조건은 칩 하나로) */
-  var condAll = real.sp >= LAB_SET_POINT && real.imp >= 5 && real.sig >= 5 && real.lt >= 7 && real.natPit >= 1 && real.natBat >= 1;
+  var condAll = real.sp >= LAB_SP_MAX && real.imp >= 5 && real.sig >= 5 && real.lt >= 7 && real.natPit >= 1 && real.natBat >= 1;
   var mobHeader = (
     <React.Fragment>
       <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 8 }}>
@@ -11886,7 +12015,7 @@ function LabPage(p) {
           {limitChip("FA·WC", limits.fa, limits.faMax, "FA(임팩트·시그니처) + 와일드카드(국가대표) 합쳐 2장까지 — 넘을 수 없습니다")}
           {limits.anti > 0 && (<span style={{ fontSize: 11, fontWeight: 800, padding: "2px 7px", borderRadius: 4, background: "rgba(255,167,38,0.14)", border: "1px solid #FFA726", color: "#FFA726", whiteSpace: "nowrap" }}>{"역시너지 −" + limits.anti}</span>)}
           {real.n > 0 && condChip("셋포 " + real.sp + " · 임" + real.imp + " 시" + real.sig + " 라" + real.lt + " · 국대 " + real.natPit + "/" + real.natBat, condAll,
-            "실제 덱 조건 — 셋포(후보 포함) " + LAB_SET_POINT + " · 임팩트 5 · 시그 5 · 라이브류 7 · 국대에이스(중계 국대 투수 / 후보 국대 타자). ⚡ 점수도 이 조건대로 셉니다 — 셋포는 200 에서 멈추고, 모자란 시너지는 빼고, 국대에이스는 있을 때 6레벨")}
+            "실제 덱 조건 — 셋포(후보 포함) " + LAB_SP_MAX + " · 임팩트 5 · 시그 5 · 라이브류 7 · 국대에이스(중계 국대 투수 / 후보 국대 타자). ⚡ 점수도 이 조건대로 셉니다 — 셋포는 205 에서 멈추고, 모자란 시너지는 빼고, 국대에이스는 있을 때 6레벨")}
         </div>
         {scoreWarn}
       </div>
@@ -12427,7 +12556,7 @@ function MyPlayersPage(p) {
     var autoLv = effSkillLv(pl[nf], 0, false, cardLvType(pl), num, cat, pts, awkB);   /* '자동 N' — 특훈 · 12각 각성 보너스까지 */
     /* 보너스 적용 전 레벨과 적용 후 레벨 — 차이가 나면 화면에 표시한다 */
     var baseLv = isManual ? (pl[lf] || 0) : autoSkillLv(pl[nf], cardLvType(pl), num, cat, []);
-    var effLv = effSkillLv(pl[nf], pl[lf], isManual, cardLvType(pl), num, cat, pts, awkLv(pl, num));
+    var effLv = effSkillLv(pl[nf], pl[lf], isManual, cardLvType(pl), num, cat, pts, awkLv(pl, num), pl);
     /* 국가대표 전용 스킬만 6레벨 상한. 그 외에는 표 값이 비어있는 경우가 있어 제한하지 않는다 */
     var skLvCap = isNatOnlySkill(pl[nf], cat) ? 6 : 0;
     var ptApplied = !!pl[nf] && effLv > baseLv;
@@ -12480,6 +12609,7 @@ function MyPlayersPage(p) {
         </select>
         {ptApplied && (<span title={[ptSkillCount(pts, pl[nf]) ? "포지션 특훈 스킬 보너스 +" + ptSkillCount(pts, pl[nf]) : "", awkB ? "12각성 각성 스킬 +" + awkB : ""].filter(Boolean).join(" · ") + " → Lv" + effLv}
           style={{ fontSize: 10, fontWeight: 800, color: "#FFA726", whiteSpace: "nowrap" }}>{"→" + effLv}</span>)}
+        <LvInNote pl={pl} num={num} pts={pts} />
       </div>
     );
   };
@@ -12551,7 +12681,7 @@ function MyPlayersPage(p) {
               {!pl.skill1 && (<span style={{ fontSize: 11, color: "var(--td)" }}>{"-"}</span>)}
               {[1,2,3].map(function(k){
                 var nm = pl["skill" + k]; if(!nm) return null;
-                var lv = effSkillLv(nm, pl["s"+k+"Lv"], isLvManual(pl), cardLvType(pl), k, getSkillCat(pl), ptSkillsFor(pl), awkLv(pl, k));
+                var lv = effSkillLv(nm, pl["s"+k+"Lv"], isLvManual(pl), cardLvType(pl), k, getSkillCat(pl), ptSkillsFor(pl), awkLv(pl, k), pl);
                 var nb = natSkillMismatch(nm, getSkillCat(pl), pl.cardType) ? "국가대표 전용 스킬입니다. 지금 카드 종류에는 붙을 수 없으니 확인해 주세요" : "";
                 return (<SkBadge key={k} name={nm} cat={getSkillCat(pl)} lv={lv} note={nb} />);
               })}
@@ -13576,7 +13706,7 @@ function DataCenterPage(p) {
       [[x.skill1, x.s1Lv], [x.skill2, x.s2Lv], [x.skill3, x.s3Lv]].forEach(function(q, i){
         if (!q[0]) return;
         var k = skillTableKey(q[0], cat); if (!k || !out[k.cat]) return;
-        var lv = effSkillLv(q[0], q[1], mn, lt, i + 1, cat, pts, awkLv(x, i + 1)); if (!(lv >= 5)) return;
+        var lv = effSkillLv(q[0], q[1], mn, lt, i + 1, cat, pts, awkLv(x, i + 1), x); if (!(lv >= 5)) return;
         var nk = String(k.key).replace(/\s+/g, "");
         (out[k.cat][nk] = out[k.cat][nk] || []).push({ slot: sl, lv: Math.min(10, lv), nm: x.name || "" });
       });
@@ -13615,7 +13745,7 @@ function DataCenterPage(p) {
          타자는 전업 지명타자도 라인업처럼 그 자리 줄로(dhSkillName) */
       var cat = /^SP/.test(sl) ? "선발" : /^RP/.test(sl) ? "중계" : sl === "CP" ? "마무리" : "타자";
       var mn = isLvManual(x), lt = cardLvType(x), ss = 0, pts = slotPts(sdState, sl);
-      [[x.skill1, x.s1Lv], [x.skill2, x.s2Lv], [x.skill3, x.s3Lv]].forEach(function (q, i) { if (q[0]) ss += getSkillScore(cat === "타자" ? dhSkillName(q[0], x, sl) : q[0], effSkillLv(q[0], q[1], mn, lt, i + 1, cat, pts, awkLv(x, i + 1)), cat); });
+      [[x.skill1, x.s1Lv], [x.skill2, x.s2Lv], [x.skill3, x.s3Lv]].forEach(function (q, i) { if (q[0]) ss += getSkillScore(cat === "타자" ? dhSkillName(q[0], x, sl) : q[0], effSkillLv(q[0], q[1], mn, lt, i + 1, cat, pts, awkLv(x, i + 1), x), cat); });
       cards[sl] = { id: slots[sl], sk: [base(x.skill1), base(x.skill2), base(x.skill3)], lv: [x.s1Lv || 0, x.s2Lv || 0, x.s3Lv || 0], ss: (x.skill1 || x.skill2 || x.skill3) ? Math.round(ss * 10) / 10 : null };
       /* 내 카드 훈재분 · 특훈 — 훈재분 계산기 · 라인업 분석과 같은 식 (훈련을 안 넣었으면 비움) */
       var trIn = x.role === "타자" ? (x.trainP || x.trainA || x.trainE || x.trainN) : (x.trainC || x.trainS || x.trainCtl || x.trainVel);
@@ -13647,7 +13777,7 @@ function DataCenterPage(p) {
         })}
       </div>
       {dcTab==="analysis" && <LineupAnalysis mobile={mob} players={players} lineupMap={lineupMap} skills={skills} sdState={sdState} isAdmin={p.isAdmin} />}
-      {dcTab==="skill" && <SkillCalculator mobile={mob} skills={skills} players={players} lineupMap={lineupMap} />}
+      {dcTab==="skill" && <SkillCalculator mobile={mob} skills={skills} players={players} lineupMap={lineupMap} sdState={sdState} />}
       {dcTab==="train" && <TrainSimulator mobile={mob} skills={skills} />}
       {dcTab==="sktable" && (<LazyGuard name="스킬점수표" guest={p.guest}><React.Suspense fallback={<div style={{background:"var(--card)",borderRadius:12,border:"1px solid var(--bd)",padding:"36px 20px",textAlign:"center",color:"var(--td)",fontSize:13}}>{"스킬점수표를 여는 중…"}</div>}>
         <SkillTablePage mobile={mob} table={SKILLS_V11} mine={skMine} /></React.Suspense></LazyGuard>)}
@@ -13851,7 +13981,7 @@ function LineupAnalysis(p) {
     for (var k = from; k <= 3; k++) {
       var nm = pl["skill" + k];
       if (!nm) continue;
-      t += getSkillScore(nm, effSkillLv(nm, pl["s" + k + "Lv"], mn, cardLvType(pl), k, cat, pts, awkLv(pl, k)), cat, true);
+      t += getSkillScore(nm, effSkillLv(nm, pl["s" + k + "Lv"], mn, cardLvType(pl), k, cat, pts, awkLv(pl, k), pl), cat, true);
     }
     return t;
   };
@@ -13865,7 +13995,7 @@ function LineupAnalysis(p) {
     for (var k = 1; k <= 3; k++) {
       var nm = pl["skill" + k];
       if (!nm) { out.push(k + ". (비어 있음)"); continue; }
-      var lv = effSkillLv(nm, pl["s" + k + "Lv"], mn, cardLvType(pl), k, cat, pts, awkLv(pl, k));
+      var lv = effSkillLv(nm, pl["s" + k + "Lv"], mn, cardLvType(pl), k, cat, pts, awkLv(pl, k), pl);
       if (!lv) { out.push(k + ". " + nm + " — 레벨이 비어 있어 0점으로 처리"); continue; }
       var raw = Math.round(getSkillScore(nm, lv, cat) * 100) / 100;
       var buf = Math.round(getSkillScore(nm, lv, cat, true) * 100) / 100;
@@ -13890,12 +14020,21 @@ function LineupAnalysis(p) {
         <div style={{flex:1,minWidth:40,height:5,background:"var(--inner)",borderRadius:3,overflow:"hidden"}}>
           <div style={{width:(100-w2)+"%",height:"100%",background:barColor,borderRadius:3,transition:"width 0.4s"}} />
         </div>
-        <span style={{fontSize:13,fontWeight:800,color:barColor,minWidth:50,flexShrink:0,textAlign:"right"}}>
+        {/* 글자 칸을 같은 너비로 — 글자가 길수록 막대 칸이 줄어 '상위 10.5%' 가 '상위 11%' 보다 짧아 보였다 (고객센터 afb0a6c2, 2026-12-22) */}
+        <span style={{fontSize:13,fontWeight:800,color:barColor,width:72,flexShrink:0,textAlign:"right",whiteSpace:"nowrap"}}>
           {top===null?"계산중":("상위 "+top+"%")}
         </span>
         {warn && (<span title={warn === "구속 미입력" ? VEL_MISS_TIP : CTL_MISS_TIP} style={{fontSize:11,fontWeight:800,color:CTL_MISS_COLOR,whiteSpace:"nowrap",flexShrink:0,cursor:"help"}}>{typeof warn === "string" ? warn : "제구 미입력"}</span>)}
       </div>
     );
+  };
+
+  /* 상세 수치 — 막대 앞에 색으로(훈련 · 특훈은 파 · 정 · 선 · 인 / 속 · 변 · 구 · 제, 스킬은 쓰이는 레벨 셋). 누가 파워에 몰렸는지 한눈에 (고객센터 44b7108a, 2026-12-22) */
+  var NUM_BAT = [["파워", "#EF5350"], ["정확", "#42A5F5"], ["선구", "#66BB6A"], ["인내", "#FFA726"]];
+  var NUM_PIT = [["구속", VEL_COLOR], ["변화", "#AB47BC"], ["구위", "#FF7043"], ["제구", "#26A69A"]];
+  var numCell = function(vals, defs, title) {
+    return (<span title={title} style={{display:"inline-grid",gridTemplateColumns:"repeat(4,"+(mob?20:24)+"px)",flexShrink:0,fontFamily:"var(--m)",fontSize:12,fontWeight:700,textAlign:"right"}}>
+      {vals.map(function(v, i) { return (<span key={i} style={{color: v === "" ? "transparent" : defs[i][1], opacity: v === 0 ? 0.45 : 1}}>{v}</span>); })}</span>);
   };
 
   /* 시즌은 기본 스킬 레벨과 메이저 확률이 시그니처와 같아 같은 표를 쓴다 */
@@ -13935,11 +14074,17 @@ function LineupAnalysis(p) {
       }
     }
 
+    var defs = isBat ? NUM_BAT : NUM_PIT;
+    var trV = isBat ? [pl.trainP||0, pl.trainA||0, pl.trainE||0, pl.trainN||0] : [pl.trainVel||0, pl.trainC||0, pl.trainS||0, pl.trainCtl||0];
+    var spV = isBat ? [pl.specPower||0, pl.specAccuracy||0, pl.specEye||0, pl.specPatience||0] : [pl.specVel||0, pl.specChange||0, pl.specStuff||0, pl.specControl||0];
+    var tipOf = function(nm, v) { return nm + " — " + v.map(function(x, i) { return defs[i][0] + " " + x; }).join(" · "); };
+    var skLv = [1,2,3].map(function(k) { var nm = pl["skill"+k]; return nm ? effSkillLv(nm, pl["s"+k+"Lv"], isLvManual(pl), cardLvType(pl), k, cat, (sdState && sdState["pts_"+slot]) || [], awkLv(pl, k), pl) : 0; });
+    var lvDefs = skLv.map(function(v) { return ["", v >= 8 ? "#FFD700" : v === 7 ? "#FF6B6B" : v === 6 ? "#4FC3F7" : v === 5 ? "#81C784" : "var(--td)"]; }).concat([["", "transparent"]]);
     return (
       <div key={pl.id} style={{padding:"10px 12px",borderBottom:"1px solid var(--bd)",display:"flex",flexDirection:mob?"column":"row",gap:mob?6:12,alignItems:mob?"flex-start":"center"}}>
-        <div style={{display:"flex",alignItems:"center",gap:8,minWidth:140}}>
+        <div style={{display:"flex",alignItems:"center",gap:8,minWidth:140,width:mob?undefined:176,flexShrink:0}}>
           <Badge type={pl.cardType} />
-          <div>
+          <div style={{minWidth:0}}>
             <span style={{fontSize:14,fontWeight:800,color:"var(--t1)"}}>{pl.name}</span>
             <span style={{fontSize:11,color:"var(--td)",marginLeft:4}}>{slot}</span>
             <TeamFlagBadge pl={pl} ml={4} />
@@ -13952,16 +14097,19 @@ function LineupAnalysis(p) {
               title={skillParts(pl, cat, slot)
                      + (fixedFirst ? String.fromCharCode(10,10) + "1옵션을 고정하는 카드라 순위는 2·3옵션 " + cmpSc + " 으로 비교합니다" : "")}>
               {skSc}{fixedFirst ? "*" : ""}</span>
+            {numCell(skLv.concat([""]), lvDefs, "스킬 레벨 — " + [1,2,3].filter(function(k){ return pl["skill"+k]; }).map(function(k){ return pl["skill"+k] + " Lv" + skLv[k-1]; }).join(" · "))}
             {pctBar(skPct, "#CE93D8")}
           </div>
           <div style={{display:"flex",alignItems:"center",gap:8,width:"100%"}}>
             <span style={{fontSize:12,color:"var(--td)",width:36,flexShrink:0}}>훈련</span>
             <span style={{fontSize:12,color:"var(--t2)",fontFamily:"var(--m)",width:36,flexShrink:0}}>{trSc.toFixed(1)}</span>
+            {numCell(trV, defs, tipOf("훈련", trV))}
             {pctBar(trPct, "#42A5F5", !isBat && (ctlMissing(pl) ? "제구 미입력" : velMissing(pl, sdState) ? "구속 미입력" : ""))}
           </div>
           <div style={{display:"flex",alignItems:"center",gap:8,width:"100%"}}>
             <span style={{fontSize:12,color:"var(--td)",width:36,flexShrink:0}}>특훈</span>
             <span style={{fontSize:12,color:"var(--t2)",fontFamily:"var(--m)",width:36,flexShrink:0}}>{spSc.toFixed(1)}</span>
+            {numCell(spV, defs, tipOf("특훈", spV))}
             {spPct !== null ? pctBar(spPct) : <span style={{fontSize:12,color:"var(--td)"}}>{"해당없음"}</span>}
           </div>
         </div>
@@ -13981,6 +14129,7 @@ function LineupAnalysis(p) {
         <div style={{padding:"8px 12px",background:"var(--inner)",borderBottom:"1px solid var(--bd)",display:"flex",alignItems:"center",gap:6,flexWrap:"wrap"}}>
           <span style={{fontSize:14,fontWeight:800,color:"var(--t1)",whiteSpace:"nowrap"}}>{role==="타자"?"⚾ 타자 라인업":"⚾ 투수 라인업"}</span>
           <span style={{fontSize:12,color:"var(--td)",whiteSpace:"nowrap"}}>{"("+( role==="타자"?batPlayers.length:pitPlayers.length)+"명)"}</span>
+          <span title="줄마다 막대 앞 숫자 — 훈련 · 특훈은 이 순서, 스킬 줄은 쓰이는 레벨" style={{fontSize:11.5,fontWeight:700,whiteSpace:"nowrap",cursor:"help"}}>{(role==="타자"?NUM_BAT:NUM_PIT).map(function(d){ return (<span key={d[0]} style={{color:d[1],marginRight:5}}>{d[0].charAt(d[0]==="구속"?1:0)}</span>); })}</span>
           {/* 제구 미입력 — 폰은 제목이 쪼개지지 않게 한 줄 아래로 */}
           {role!=="타자" && (function(){ var n = pitPlayers.filter(function(x){ return ctlMissing(x.pl) || velMissing(x.pl, sdState); }).length;
             return n > 0 ? (<span title={"이 투수들은 " + CTL_MISS_TIP} style={{fontSize:12,fontWeight:700,color:CTL_MISS_COLOR,cursor:"help",flexBasis:mob?"100%":"auto"}}>{(mob ? "" : "· ") + (velWeighted() ? "제구 · 구속 미입력 " : "제구 미입력 ") + n + "명 — 훈련 % 가 실제보다 낮게 나와요"}</span>) : null; })()}
@@ -14112,6 +14261,8 @@ function SkillPhotoScan(p) {
       if (!res.ok) {
         var e = await res.json().catch(function(){return{};});
         var msg = typeof e.error === "string" ? e.error : "API 오류 " + res.status;
+        /* 판독 서버가 멈춘 때(503 등) — 영문 오류 대신 할 수 있는 길을 알려 준다 (2026-12-22, 고객센터 77678660) */
+        if (res.status >= 500) msg = "지금은 사진 판독이 멈춰 있어요. '✏️ 직접 입력'이나 '📥 내 선수'로 넣어 주세요";
         throw new Error(msg);
       }
       var data = await res.json();
@@ -14632,7 +14783,7 @@ function peakSkillSum(p, cat) {
   var t = 0, mn = isLvManual(p);
   for (var k = 1; k <= 3; k++) {
     var nm = p["skill" + k];
-    if (nm) t += getSkillScore(nm, effSkillLv(nm, p["s" + k + "Lv"], mn, cardLvType(p), k, cat, [], awkLv(p, k)), cat, true);
+    if (nm) t += getSkillScore(nm, effSkillLv(nm, p["s" + k + "Lv"], mn, cardLvType(p), k, cat, [], awkLv(p, k), p), cat, true);
   }
   return t;
 }
@@ -14763,7 +14914,7 @@ function labPl(pl, slot, top) {
   /* 임팩트 · 올스타 분포는 1옵션을 뺀 2 · 3옵션 합이다 — 1옵션(고점 사본의 1옵션) 점수를 더해야 세 칸 점수가 된다.
      빠져 있어 5% · 20% 에서 임팩트 · 올스타가 카드마다 20~30점씩 낮게 나왔다 (2026-10-25 바로잡음) */
   if (sv !== null && SHARE_FIXED_FIRST[sct] && pk.skill1)
-    sv += getSkillScore(pk.skill1, effSkillLv(pk.skill1, pk.s1Lv, isLvManual(pk), cardLvType(pk), 1, cat, [], awkLv(pk, 1)), cat, true);
+    sv += getSkillScore(pk.skill1, effSkillLv(pk.skill1, pk.s1Lv, isLvManual(pk), cardLvType(pk), 1, cat, [], awkLv(pk, 1), pk), cat, true);
   if (sv !== null) out.labSkillScore = Math.round(sv * 100) / 100;
   /* 훈련 재분배 */
   var trK = "train_" + (isBat ? "bat" : pitDistRole(pl)) + "_" + ct;
@@ -14794,7 +14945,7 @@ function labPl(pl, slot, top) {
      · 올스타 3장까지. 자팀 올스타를 쓰면 4장까지. 더 쓰면 한 장마다 3씩 (-6 에서 멈춤)
      · FA(임팩트·시그니처) + 와일드카드(국가대표) 합쳐 2장까지 (이건 넘을 수 없다)
      · 자팀도 골글도 아니면 FA·와일드카드로만 쓸 수 있다 (자동으로 붙인다)
-     · 세트덱 점수는 200 고정 (후보로 다들 채운다)
+     · 세트덱 점수는 205 고정 (후보로 다들 채운다 — 2026-12-22 전에는 200)
      · 불펜은 1/1/4 기본 고정
      · 타순은 자동 — 유저가 짜지 않는다
      · 포수리드 6렙 · 국대에이스 6렙 · 카드 시너지는 모두 받는 것으로 본다 */
@@ -14814,11 +14965,11 @@ var LAB_OS_STEP = 3;
 var LAB_OS_ANTI_MAX = 6;
 var LAB_FA_MAX = 2;
 var LAB_BPC_IDX = 0;                 /* BPC 의 "1/1/4" */
-/* 세트덱 점수는 라인업에서 재지 않고 200 으로 둔다 — 실제로는 후보 자리로 다들 200 을
+/* 세트덱 점수는 라인업에서 재지 않고 205 로 둔다(2026-12-22 사용자 — 그 전 200. 시즌 246 상위 101덱이 모두 205 ~ 211) — 실제로는 후보 자리로 다들
    채우기 때문이다. 라인업 스물한 장만 세면 150 언저리라 실제와 한참 다르다.
    덱끼리 견주는 자리이므로 눈금이 같아야 한다 (2026-09-23 사용자 지정) */
-var LAB_SET_POINT = 200;
-/* ⚡ 실제 덱 점수의 셋포 상한 — 205 구간(V.5.08.00)까지. 표준 점수(LAB_SET_POINT)는 200 그대로(연구소 표 · 선수 연구소 대표 설정이 이 값으로 구워져 있다) */
+var LAB_SET_POINT = 205;
+/* ⚡ 실제 덱 점수의 셋포 상한 — 205 구간(V.5.08.00)까지. 표준 점수(LAB_SET_POINT)도 2026-12-22 부터 205 (사용자) */
 var LAB_SP_MAX = 205;
 var LAB_SLOTS = BAT_SLOTS.concat(SP_SLOTS).concat(["CP"]).concat(RP_SLOTS);
 
@@ -14850,8 +15001,8 @@ function labSdState(teamName, extra) {
 /* ── 카드 고르기의 표준 점수 ─────────────────────────────────
    라인업과 상관없이 늘 같은 잣대로 카드 한 장의 값을 잰다 (2026-10-02 사용자 지정).
    ⚡점수 내기는 넣은 카드에 맞춰 세트덱을 다시 고르지만, 고르기 목록은 이 고정 기준으로 줄 세운다.
-     · 세트덱 200 — 구간 선택은 LAB_STD_SD 로 고정한다
-     · 연도 구간(55·75·180·185·190)은 연도 쪽을 고르되 연도를 비워 둔다 → 임팩트만 받는다
+     · 세트덱 205 — 구간 선택은 LAB_STD_SD 로 고정한다
+     · 연도 구간(55·75·180·185·190 · 205 우 3개년 — 시즌 246 상위 덱 우 56 : 좌 44)은 연도 쪽을 고르되 연도를 비워 둔다 → 임팩트만 받는다
        (시그·골글·올스타 같은 카드는 연도 보너스를 못 받는 것으로 본다)
      · 110(드림/나눔)은 덱 구단의 군 — 다른 군 카드는 그 +1 을 못 받는다
      · 훈재분·특훈·스킬·잠재력은 상위 0.1% (peakPl — 카드 종류마다 고점이 다르다)
@@ -14864,7 +15015,7 @@ var LAB_STD_SD = {
   s30: "L", s40: "L", s50: "R", s55: "R:", s60: "L", s65: "R", s70: "L", s75: "R:",
   s80: "L", s85: "L", s90: "L", s95: "R", s100: "L", s105: "R", s115: "R", s120: "L",
   s125: "L", s130: "R", s135: "R", s140: "L", s145: "R", s150: "L", s155: "L", s160: "L",
-  s165: "R", s170: "L", s175: "L", s180: "R:", s185: "R:", s190: "R:", s195: "R", s200: "L"
+  s165: "R", s170: "L", s175: "L", s180: "R:", s185: "R:", s190: "R:", s195: "R", s200: "L", s205: "R:"
 };
 /* 고점(peakPl)이 채우는 칸 — 스킬·훈련·특훈·잠재력 */
 var LAB_STD_FIELDS = ["sLvManual", "skill1", "s1Lv", "skill2", "s2Lv", "skill3", "s3Lv",
@@ -14931,7 +15082,7 @@ function labStdGet(ctx, row, slot) {
 /* ── 🧑‍🔬 선수 연구소 — 카드 한 장의 상황별 점수 (2026-11-30 사용자) ───────────────
    사용자: "키운 정도 4단계(보통 = 상위 30%) · 투몰 · 타몰은 빼고 점수는 라인업에 나오는 점수 기준 — in100 덱들이 선호하고 TOTAL 이
    더 높아지는 셋포를 찍었다는 전제 · 발사각도 넣고 · 같은 선수 여러 카드 다 · 일반 = 상위 10%".
-   덱 연구소 표준 점수와 같은 길(강화 · 각성 · 잠재력 최고 · 세트덱 200 · 구간 = LAB_STD_SD(in100 다수결) · 타순 효과 · 타순 구간 뺌)
+   덱 연구소 표준 점수와 같은 길(강화 · 각성 · 잠재력 최고 · 세트덱 205 · 구간 = LAB_STD_SD(in100 다수결) · 타순 효과 · 타순 구간 뺌)
    에 발사각 보너스만 넣는다. 키운 정도 0.1% = 고점판독기(labStdPl), 나머지 = 덱 연구소 티어와 같은 분포의 그 분위(labPl).
    팀 '' = 팀 무관 — 카드마다 자기 구단 덱에 넣었을 때(타팀 −3 없음, 팀을 비우면 isOtherTeam 이 모두 타팀으로 보므로 카드 구단을 쓴다).
    팀을 주면 그 덱 기준(타팀 시그 · 임팩 = FA, 국대 = WC, 골글은 늘 선택 팀). 연도 = 그 해 연도 구간(임팩트는 어느 연도든) */
@@ -15038,7 +15189,7 @@ function plabParts(row, top, ctx) {
     var mn = isLvManual(pl), pts = (b.sdB && b.sdB.ptSkills) || [];
     for (var k = 1; k <= 3; k++) {
       var nm = pl["skill" + k]; if (!nm) continue;
-      var lv = effSkillLv(nm, pl["s" + k + "Lv"], mn, cardLvType(pl), k, cat, pts, awkLv(pl, k));
+      var lv = effSkillLv(nm, pl["s" + k + "Lv"], mn, cardLvType(pl), k, cat, pts, awkLv(pl, k), pl);
       skills.push({ name: nm, lv: lv, pts: r2(getSkillScore(nm, lv, cat)) });
     }
   }
@@ -15131,7 +15282,7 @@ function labYears(pk, isBat) {
 }
 /* 연구소 한 판 — 티어마다 셋포를 최적화하고 타순을 자동으로 잡아 점수를 낸다.
    cards 는 {자리: 도감카드}. 세트덱 점수(totalSP)는 카드 종류로만 정해져 티어와 무관하다.
-   opt.setPoint — 실제 셋포(라인업 + 후보). 200 에서 멈추고, 안 주면 200 (10-26 사용자: 199 면 200 구간 없이) */
+   opt.setPoint — 실제 셋포(라인업 + 후보). 205 에서 멈추고, 안 주면 205 (10-26 사용자: 199 면 200 구간 없이) */
 function labRun(cards, teamName, extra, opt) {
   var lim = labLimits(function (sl) { return (cards && cards[sl]) || null; }, teamName);
   /* 역시너지 — 모든 선수 모든 능력치가 깎인다. 유니폼 효과와 같은 자리에 음수로 넣는다
@@ -15369,9 +15520,9 @@ function SkillCalculator(p) {
     var ps = isBat ? "타자" : /^SP/.test(sl) ? "선발" : /^RP/.test(sl) ? "중계" : sl === "CP" ? "마무리" : (x.position === "선발" || x.position === "마무리" ? x.position : "중계");
     var hd = isBat ? (x.hand === "좌" || x.hand === "양" ? x.hand : "우") : (x.hand === "좌" ? "좌" : "우");
     var c = { cat: ps, cardType: ct, hand: hd, isCatcher: isBat && (sl ? sl === "C" : x.subPosition === "C"), isDH: isBat && x.subPosition === "DH" };
-    var mn = isLvManual(x), dl = DEFAULT_LV[ct] || [6,5,5];
+    var pts = slotPts(p.sdState, sl), dl = DEFAULT_LV[ct] || [6,5,5];
     var list = [1,2,3].map(function (k) {
-      var nm = x["skill" + k] || "", lv = nm ? effSkillLv(nm, x["s" + k + "Lv"], mn, ct, k, ps, [], awkLv(x, k)) : dl[k - 1];
+      var nm = x["skill" + k] || "", lv = nm ? cardSkillLv(nm, x, ct, k, ps, pts) : dl[k - 1];
       return { name: nm, lv: Math.max(5, Math.min(10, lv || dl[k - 1])), locked: false };
     });
     setCardType(ct); setPos(ps); if (isBat) setBatHand(hd); else setPitHand(hd); setIsCatcher(c.isCatcher); setIsDHCard(c.isDH); setSks(list); setScTab("manual");
@@ -16352,7 +16503,7 @@ export default function App(){
   };
   /* 창에 넘기는 덱 계산 — 점수는 라인업 화면과 같은 길(clubDeckSummary), 카드 이름은 클럽 덱 보기와 같은 줄임말 */
   var verifyTools={
-    canon:canonCardId,
+    canon:canonCardId, ptCount:ptSkillCount,
     current:function(){ return {players:store.players,lineupMap:store.lineupMap,sdState:sdStateWithTeam}; },
     summarize:function(players,lm,sd,team){ var r=clubDeckSummary(players,lm,Object.assign({},sd||{},{teamName:teamKey(team)||(sd&&sd.teamName)||""}),""); return {total:r.total,setPoint:r.setPoint,filled:r.filled}; },
     label:function(pl){ var v=clubView(mergePl(pl)||pl); if(!v)return (pl&&pl.name)||""; var ct=shareCardName(v.ct);
@@ -16461,7 +16612,7 @@ export default function App(){
   if(store.loading||!curDeckId)return(<div className={theme==="light"?"light":""} style={{minHeight:"100vh",display:"flex",alignItems:"center",justifyContent:"center",background:"var(--bg)",color:"var(--t1)"}}><div>{"⚾ 로딩중..."}</div>{CSS}</div>);
 
   var pg=null;
-  if(tab==="lineup")pg=(<LineupPage mobile={mob} tablet={tbl} players={store.players} savePlayers={store.savePlayers} lineupMap={store.lineupMap} saveLineupMap={store.saveLineupMap} sdState={sdStateWithTeam} setSdState={setSdState} skills={store.skills} decks={decks} curDeckId={curDeckId} onSwitchDeck={handleSwitchDeck} onAddDeck={function(){setShowTeamSelect("add");}} onDeleteDeck={handleDeleteDeck} onChangeTeam={function(){setTeamPick(true);}} userId={userId} authType={authType} gameUrl={kboGameUrl(googleId)} isAdmin={isAdmin} saveSkills={store.saveSkills} rankRecs={store.rankRecs} saveRankRec={store.saveRankRec} in100New={in100New} onIn100={openIn100} onDojo={dojoBtnOn ? openDojo : null} dojoNew={dojoNew}/>);
+  if(tab==="lineup")pg=(<LineupPage onGoPlayers={function(){navTo("myplayers");}} mobile={mob} tablet={tbl} players={store.players} savePlayers={store.savePlayers} lineupMap={store.lineupMap} saveLineupMap={store.saveLineupMap} sdState={sdStateWithTeam} setSdState={setSdState} skills={store.skills} decks={decks} curDeckId={curDeckId} onSwitchDeck={handleSwitchDeck} onAddDeck={function(){setShowTeamSelect("add");}} onDeleteDeck={handleDeleteDeck} onChangeTeam={function(){setTeamPick(true);}} userId={userId} authType={authType} gameUrl={kboGameUrl(googleId)} isAdmin={isAdmin} saveSkills={store.saveSkills} rankRecs={store.rankRecs} saveRankRec={store.saveRankRec} in100New={in100New} onIn100={openIn100} onDojo={dojoBtnOn ? openDojo : null} dojoNew={dojoNew}/>);
   else if(tab==="myplayers")pg=(<MyPlayersPage mobile={mob} customDex={store.customDex} saveCustomDex={store.saveCustomDex} players={store.players} savePlayers={store.savePlayers} lineupMap={store.lineupMap} saveLineupMap={store.saveLineupMap} skills={store.skills} userId={userId} sdState={sdStateWithTeam} setSdState={setSdState} saveSdState={store.saveSdState} curDeckId={curDeckId}/>);
   else if(tab==="lab")pg=(<LabHub guest={isGuestUid(userId)} isAdmin={isAdmin} labNew={labNew} go={labGo} onLabSeen={markLabSeen} mobile={mob} teamName={curDeckObj&&curDeckObj.teamName} players={store.players} lineupMap={store.lineupMap} sdState={sdStateWithTeam} userId={userId} onGoLineup={function(){setTab("lineup");}} skills={store.skills} labSaves={store.labSaves} saveLab={store.saveLab}
     onVerify={isGoogle?function(start){openVerify(false,start);}:null} verifySeq={verifySeq}

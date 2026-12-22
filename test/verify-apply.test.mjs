@@ -1,6 +1,6 @@
 /* 게임 계정 인증 — 도착한 덱 얹기 시험 (src/verify-apply.js)
    실행:  node test/verify-apply.test.mjs */
-import { checkPayload, asNewDeck, mergeIntoDeck, diffSlots, slotOrder, BAT_SLOTS, nextRefreshAt, deckApplied } from '../src/verify-apply.js';
+import { gameLevelsToSite, checkPayload, asNewDeck, mergeIntoDeck, diffSlots, slotOrder, BAT_SLOTS, nextRefreshAt, deckApplied } from '../src/verify-apply.js';
 
 let pass = 0, fail = 0;
 function ok(label, cond, info) {
@@ -205,6 +205,31 @@ console.log('\n[5. 한 달에 한 번 (한국 시각 달력 · 요청한 달)]')
   ok('12월 요청 → 다음 해 1월 1일 0시 KST', iso(nextRefreshAt([{ counted: true, requested_at: '2026-12-05T00:00:00Z' }], T('2026-12-20T00:00:00Z'))) === '2026-12-31T15:00:00.000Z');
 }
 ok('칸 순서: C < DH < SP1 < RP1 < CP < BN1', slotOrder('C') < slotOrder('DH') && slotOrder('DH') < slotOrder('SP1') && slotOrder('SP5') < slotOrder('RP1') && slotOrder('RP8') < slotOrder('CP') && slotOrder('CP') < slotOrder('BN1'));
+
+console.log('\n[게임 스킬 레벨 → 사이트 레벨 (12-22) — 포특 · 12각 +2 가 두 번 안 붙게]');
+{
+  const P = (o) => Object.assign({ cardType: '골든글러브', enhance: '9각성', sLvManual: true, skill1: '정밀타격', s1Lv: 7, skill2: '워크에식', s2Lv: 6, skill3: '저니맨', s3Lv: 8 }, o || {});
+  const lv = (p) => [p.s1Lv, p.s2Lv, p.s3Lv].join();
+  ok('포특에 있는 스킬만 그만큼 뺀다(두 묶음에 있으면 2)', lv(gameLevelsToSite(P(), ['정밀타격', '저니맨', '', '저니맨'])) === '6,6,6');
+  ok('포특 스킬이 없으면 그대로', lv(gameLevelsToSite(P(), [])) === '7,6,8' && lv(gameLevelsToSite(P(), null)) === '7,6,8');
+  ok('띄어쓰기가 달라도 같은 스킬', lv(gameLevelsToSite(P({ skill1: '클린업 트리오' }), ['클린업트리오'])) === '6,6,8');
+  ok('5 아래로는 안 내려간다', lv(gameLevelsToSite(P({ cardType: '시그니처', s2Lv: 5 }), ['워크에식'])) === '7,5,8');
+  const a = gameLevelsToSite(P({ enhance: '12각성', s1Lv: 9, s3Lv: 6 }), ['정밀타격']);
+  ok('12각 골글 — 9레벨 칸이 각성 +2 칸, 레벨은 +2 와 포특을 뺀 값', a.awkSlot === 1 && lv(a) === '6,6,6', a);
+  const b = gameLevelsToSite(P({ enhance: '12각성', s3Lv: 10 }), null);
+  ok('12각 골글 · 포특 없음 — 10 → 각성 칸 3번 · Lv8', b.awkSlot === 3 && lv(b) === '7,6,8', b);
+  ok('12각이어도 9레벨 칸이 없으면 각성 칸을 안 정한다', gameLevelsToSite(P({ enhance: '12각성' }), null).awkSlot === undefined);
+  ok('시그는 12각 규칙을 안 탄다', gameLevelsToSite(P({ cardType: '시그니처', enhance: '12각성', s1Lv: 9 }), null).awkSlot === undefined);
+  ok('자동 레벨 선수는 손대지 않는다', lv(gameLevelsToSite(P({ sLvManual: false }), ['정밀타격'])) === '7,6,8');
+  /* 덮어쓰기 — 지금 덱의 포특 스킬을 지키면서 쓰이는 레벨은 게임과 같게 */
+  const pl = payload(); pl.players.forEach((x) => { x.skill1 = '정밀타격'; x.s1Lv = 7; });
+  const cur = { players: [{ id: 'old1', dbId: 'card-1B', name: '선수1B', cardType: '골든글러브', skill1: '정밀타격', s1Lv: 6, awkSlot: 2, enhance: '12각성' }], lineupMap: { '1B': 'old1' }, sdState: { pts_1B: ['정밀타격', '', '', '', '', ''], pts_C: ['워크에식'] } };
+  const m = mergeIntoDeck(cur, pl, 'T'), at = (s) => m.players.find((x) => x.id === m.lineupMap[s]);
+  ok('있던 선수(1B) — Lv7 → 6 (+ 포특 1 = 게임의 7) · 옛 각성 칸은 지움', at('1B').id === 'old1' && at('1B').s1Lv === 6 && !at('1B').awkSlot, at('1B'));
+  ok('새 선수(C) — 포특에 다른 스킬만 있으면 그대로 7', at('C').s1Lv === 7);
+  ok('포특 스킬 설정은 그대로', same(m.sdConfig.pts_1B, cur.sdState.pts_1B));
+  ok('저장 확인(deckApplied)도 이 값으로 견준다', deckApplied(m, { players: m.players, lineupMap: m.lineupMap, sdConfig: m.sdConfig }) === true);
+}
 
 console.log('\n통과', pass, '· 실패', fail);
 process.exit(fail ? 1 : 0);

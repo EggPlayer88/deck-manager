@@ -12,9 +12,10 @@ var ENHANCE = {
 };
 /* 골든글러브 각성 10 ~ 12레벨 (V.5.08.00 · 2026-12-16) — 9각성 값에 더할 몫(누적, [10각, 11각, 12각]).
    확인된 것: 패치노트 그림 김도영 24(3B) 9 → 10각 선구 · 주루 +1, 12각이면 여섯 능력치 모두 9각 + 1.
-   ⚠ 추정(2026-12-16 사용자: 기존 규칙으로 추론, 패치 뒤 확인값으로 바꾼다) — 1 ~ 9각은 정확 1 · 4 · 7 / 선구 2 · 5 · 8 / 파워 3 · 6 · 9 로 오르고 파워가 늘 묶음 끝이다.
+   ✔ 확인(2026-12-22) — in100 시즌 246 라인업 골글의 게임 상세 창 '각성' 줄: 10각 타자 120 · 투수 52장, 11각 55 · 16장, 12각 11 · 3장이 모두 이 표와 같다.
+   (처음 12-16 추정의 근거) 1 ~ 9각은 정확 1 · 4 · 7 / 선구 2 · 5 · 8 / 파워 3 · 6 · 9 로 오르고 파워가 늘 묶음 끝이다.
      10각이 선구 묶음(선구 · 주루)이었으니 11각 = 정확 · 수비, 12각 = 파워 · 인내 로 본다. 투수는 1 ~ 9각 짝(변화 = 정확 · 제구 = 선구 · 구위 = 파워 · 구속 = 인내)대로
-     10각 제구 · 구속(12-16 사용자 게임 확인 — 처음 추정은 제구 · 지구력), 11각 변화 · 수비, 12각 구위 · 지구력(추정 — 12각이면 여섯 능력치 모두 +1 이라 남은 것).
+     10각 제구 · 구속(12-16 사용자 게임 확인 — 처음 추정은 제구 · 지구력), 11각 변화 · 수비, 12각 구위 · 지구력.
      주루 · 수비 · 지구력은 점수 밖이라 표에 없다 */
 var GG_AWK_EXT = {
   "파워": [0, 0, 1], "정확": [0, 1, 1], "선구": [1, 1, 1], "인내": [0, 0, 1],
@@ -426,10 +427,22 @@ function rankRecOk(x) { return !!x && typeof x === "object" && rankRecNum(x.r) >
 function rankRecSame(rec, total) { return !!rec && Math.abs((Number(rec.t) || 0) - Math.round(total * 10) / 10) < 0.05; }
 function rankRecDay(iso) { var d = new Date(iso); if (isNaN(d.getTime())) return ""; var z = function (v) { return (v < 10 ? "0" : "") + v; }; return z(d.getMonth() + 1) + "-" + z(d.getDate()); }
 /* 기록 하나 — total 은 실제 덱 TOTAL(고점판독 사본 아님), rows 는 지금 쓰는 구간표, at 은 ISO 시각 */
-function rankRecMake(r, full, total, rows, at) {
+/* wdl = [승, 무, 패] (안 적으면 null) — 몇 판을 치른 등수인지 알아야 자료로 쓸 수 있다(500판 이상만 진짜 등수). 고객센터 dba2703b (2026-12-22) */
+function rankRecMake(r, full, total, rows, at, wdl) {
   var tt = rankTierOf(total, rows);
-  return { r: r, full: !!full, at: at, t: Math.round(total * 10) / 10, tier: tt.row ? tt.row.n : "", safe: !!tt.safe };
+  var o = { r: r, full: !!full, at: at, t: Math.round(total * 10) / 10, tier: tt.row ? tt.row.n : "", safe: !!tt.safe };
+  if (Array.isArray(wdl) && wdl.length === 3) { o.w = wdl[0]; o.d = wdl[1]; o.l = wdl[2]; }
+  return o;
 }
+/* 승 · 무 · 패 글자 셋 → [승, 무, 패] · 모두 비면 null · 잘못 적으면 false. 한 시즌은 530판까지라 넉넉히 999 */
+function rankRecWdl(w, d, l) {
+  var s = [w, d, l].map(function (x) { return String(x == null ? "" : x).trim(); });
+  if (!s[0] && !s[1] && !s[2]) return null;
+  if (!s[0] || !s[2] || !s.every(function (x) { return x === "" || /^[0-9]{1,3}$/.test(x); })) return false;
+  var n = s.map(Number), sum = n[0] + n[1] + n[2];
+  return sum >= 1 && sum <= 999 ? n : false;
+}
+function rankRecGames(rec) { return rec && isFinite(rec.w) && isFinite(rec.l) ? (Number(rec.w) || 0) + (Number(rec.d) || 0) + (Number(rec.l) || 0) : 0; }
 /* 목록에 넣기 — 맨 위 기록과 점수가 같으면(같은 덱 그대로 고친 것) 그 자리를 바꾸고,
    점수가 바뀐 뒤 새로 적은 것이면 위에 쌓는다 (지난 기록도 그때 점수와 함께 자료로 남긴다). 최근 RANK_REC_MAX 개까지 */
 function rankRecPut(list, rec) {
@@ -1087,15 +1100,34 @@ function normPlayerList(list){ return Array.isArray(list) ? list.map(normPlayerS
    (처음엔 자동에만 더했으나 예전 선수 · 시트로 넣은 선수가 모두 수동이라 눌러도 안 오름 — 12-16 사용자 제보로 바꿈) */
 var AWK_SKILL_BONUS = 2;
 function awkLv(pl, k) { return pl && pl.cardType === "골든글러브" && pl.enhance === "12각성" && Number(pl.awkSlot) === k ? AWK_SKILL_BONUS : 0; }
-function effSkillLv(name, storedLv, manual, cardType, num, cat, ptSkills, awk){
+/* 직접 넣은 레벨에 포지션 특훈 보너스 · 12각 +2 가 이미 들어 있으면 두 번 더하지 않는다 (2026-12-22 사용자: "포특이 두 번 들어가면 안 되는 거잖아. 계산에서 자동으로 바로잡아 줘").
+   게임 라인업에 보이는 레벨 = 카드 기본 레벨(종류 · 칸마다 고정 — 골글 6 · 6 · 6, 시그 6 · 5 · 5 …) + 포특 보너스 + 12각 +2 (시즌 246 상위 덱 6,358칸 확인).
+   그래서 기본보다 높게 넣은 값은 '게임 화면 레벨'로 본다 — 넣은 값과 (기본 + 보너스) 가운데 큰 쪽. 기본 이하로 넣은 값은 예전처럼 보너스를 더한다.
+   12각 +2 칸을 골랐는데 1 만 높으면 포특만 들어 있는 것으로 보고 +2 는 더한다.
+   사이트 포특에 그 스킬이 없으면(포특을 안 넣은 덱) 넣은 값 그대로 */
+function manualSkillLv(lv, base, pt, awk){
+  var over = lv - base;
+  if(over <= 0 || !(pt + awk)) return lv + pt + awk;
+  if(awk && over < awk) return Math.max(lv, base + pt) + awk;
+  return Math.max(lv, base + pt + awk);
+}
+/* 그 칸의 카드 기본 레벨. pl 을 주면 스킬 순서를 게임과 다르게 넣은 선수(예: 시그 5 · 6 · 5 — 첫 칸 6 이 다른 칸에)를 알아본다 */
+function cardBaseLv(cardType, num, pl){
+  var b = CARD_SKILL_BASE_LV[cardType] || DEFAULT_SKILL_BASE_LV, v = b[num-1] || 5;
+  if(!pl || !((Number(pl["s" + num + "Lv"]) || 0) > v)) return v;
+  for(var k = 1; k <= 3; k++){
+    var o = Number(pl["s" + k + "Lv"]) || 0;
+    if(k !== num && o && o < (b[k-1] || 5) && (b[k-1] || 5) > v) return b[k-1];
+  }
+  return v;
+}
+function effSkillLv(name, storedLv, manual, cardType, num, cat, ptSkills, awk, pl){
   if(!name) return 0;
-  var base = manual
-    ? (storedLv || 0)
-    : ((CARD_SKILL_BASE_LV[cardType] || DEFAULT_SKILL_BASE_LV)[num-1] || 5);
-  if(!base) return 0;   /* 수동인데 레벨을 안 넣었으면 스킬 없는 것으로 본다 */
-  base += ptSkillCount(ptSkills, name) + (awk || 0);
+  if(manual && !storedLv) return 0;   /* 수동인데 레벨을 안 넣었으면 스킬 없는 것으로 본다 */
+  var pt = ptSkillCount(ptSkills, name), base = cardBaseLv(cardType, num, manual ? pl : null);
+  var lv = manual ? manualSkillLv(storedLv, base, pt, awk || 0) : base + pt + (awk || 0);
   var mx = maxSkillLv(name, cat);
-  return mx ? Math.min(base, mx) : base;
+  return mx ? Math.min(lv, mx) : lv;
 }
 var POS_TRAIN = {
   "C":  {mx:20,"파워":[0,0,0,0,0,0,1,1,1,2,2,3,3,3,3,4,4,4,5,5,7],"정확":[0,1,1,1,1,1,1,1,2,2,2,2,2,2,3,4,4,5,6,6,6],"선구":[0,0,0,0,1,1,1,1,1,1,1,1,2,2,2,2,3,3,3,4,4],"인내":[0,0,1,1,1,1,1,2,2,2,2,2,3,3,4,4,4,6,6,7,7]},
@@ -1954,7 +1986,7 @@ function peakSkillSum(p, cat) {
   var t = 0, mn = isLvManual(p);
   for (var k = 1; k <= 3; k++) {
     var nm = p["skill" + k];
-    if (nm) t += getSkillScore(nm, effSkillLv(nm, p["s" + k + "Lv"], mn, cardLvType(p), k, cat, [], awkLv(p, k)), cat, true);
+    if (nm) t += getSkillScore(nm, effSkillLv(nm, p["s" + k + "Lv"], mn, cardLvType(p), k, cat, [], awkLv(p, k), p), cat, true);
   }
   return t;
 }
@@ -2231,7 +2263,7 @@ function detectTeamBuffs(slots, pick, sdState) {
       var key = flat.indexOf("국대에이스") >= 0 ? (isBat ? "natBat" : "natPit")
         : (flat.indexOf("포수리드") >= 0 && sl === "C") ? "catchLead" : null;
       if (!key) continue;
-      var lv = effSkillLv(nm, pl["s" + k + "Lv"], mn, cardLvType(pl), k, cat, pts, awkLv(pl, k));
+      var lv = effSkillLv(nm, pl["s" + k + "Lv"], mn, cardLvType(pl), k, cat, pts, awkLv(pl, k), pl);
       if (lv >= 5 && lv > best[key]) best[key] = lv;
     }
   });
@@ -2451,9 +2483,9 @@ function calcBat(pl,lu,sdB){
   /* 연구소 티어는 스킬 이름·레벨로 원하는 점수를 정확히 만들 수 없어 점수를 그대로 받는다.
      그 밖에는 늘 undefined 라 예전과 똑같이 스킬 세 칸에서 뽑는다 */
   var ss=lu.ssOverride!==undefined&&lu.ssOverride!==null?lu.ssOverride
-        :getSkillScore(dhSkillName(lu.skill1,pl,sdB&&sdB._slot),effSkillLv(lu.skill1,lu.s1Lv,mn,cardLvType(pl),1,"타자",pts, awkLv(pl, 1)),"타자")
-        +getSkillScore(dhSkillName(lu.skill2,pl,sdB&&sdB._slot),effSkillLv(lu.skill2,lu.s2Lv,mn,cardLvType(pl),2,"타자",pts, awkLv(pl, 2)),"타자")
-        +getSkillScore(dhSkillName(lu.skill3,pl,sdB&&sdB._slot),effSkillLv(lu.skill3,lu.s3Lv,mn,cardLvType(pl),3,"타자",pts, awkLv(pl, 3)),"타자");
+        :getSkillScore(dhSkillName(lu.skill1,pl,sdB&&sdB._slot),effSkillLv(lu.skill1,lu.s1Lv,mn,cardLvType(pl),1,"타자",pts, awkLv(pl, 1), pl),"타자")
+        +getSkillScore(dhSkillName(lu.skill2,pl,sdB&&sdB._slot),effSkillLv(lu.skill2,lu.s2Lv,mn,cardLvType(pl),2,"타자",pts, awkLv(pl, 2), pl),"타자")
+        +getSkillScore(dhSkillName(lu.skill3,pl,sdB&&sdB._slot),effSkillLv(lu.skill3,lu.s3Lv,mn,cardLvType(pl),3,"타자",pts, awkLv(pl, 3), pl),"타자");
   var t=fP*w.p+fA*w.a+fE*w.e+fN*(w.n||0)+ss;
   /* 260814 시트: 좌타 감점 / 흰존·콜존 감점 / 발사각 보너스.
      좌타 감점은 2.5 → 4 (2026-10-12 사용자 지정 — 좌승사자 투수가 늘어 좌타자가 그만큼 더 불리해졌다) */
@@ -2572,9 +2604,9 @@ function calcPit(pl,lu,sdB){
   var ptsP=(sb.ptSkills)||[];
   var mnP=isLvManual(pl);
   var ss=lu.ssOverride!==undefined&&lu.ssOverride!==null?lu.ssOverride
-        :getSkillScore(lu.skill1,effSkillLv(lu.skill1,lu.s1Lv,mnP,cardLvType(pl),1,pt,ptsP, awkLv(pl, 1)),pt)
-        +getSkillScore(lu.skill2,effSkillLv(lu.skill2,lu.s2Lv,mnP,cardLvType(pl),2,pt,ptsP, awkLv(pl, 2)),pt)
-        +getSkillScore(lu.skill3,effSkillLv(lu.skill3,lu.s3Lv,mnP,cardLvType(pl),3,pt,ptsP, awkLv(pl, 3)),pt);
+        :getSkillScore(lu.skill1,effSkillLv(lu.skill1,lu.s1Lv,mnP,cardLvType(pl),1,pt,ptsP, awkLv(pl, 1), pl),pt)
+        +getSkillScore(lu.skill2,effSkillLv(lu.skill2,lu.s2Lv,mnP,cardLvType(pl),2,pt,ptsP, awkLv(pl, 2), pl),pt)
+        +getSkillScore(lu.skill3,effSkillLv(lu.skill3,lu.s3Lv,mnP,cardLvType(pl),3,pt,ptsP, awkLv(pl, 3), pl),pt);
   var wv=w.vel||0;
   var t=fC*w.c+fS*w.s+fCtl*w.ctl+fVel*wv+ss;
   /* 중계 전술(RP_TAC_STAT — 승리조 적극 +1 · 분업 +3 · 추격조 적극 +2, 구버전은 1 · 2 · 1): 인게임 덱 화면 수치에는 안 보이는 상승이라 화면 능력치(fC · fS)에는 넣지 않고
@@ -2638,7 +2670,7 @@ function labPl(pl, slot, top) {
   /* 임팩트 · 올스타 분포는 1옵션을 뺀 2 · 3옵션 합이다 — 1옵션(고점 사본의 1옵션) 점수를 더해야 세 칸 점수가 된다.
      빠져 있어 5% · 20% 에서 임팩트 · 올스타가 카드마다 20~30점씩 낮게 나왔다 (2026-10-25 바로잡음) */
   if (sv !== null && SHARE_FIXED_FIRST[sct] && pk.skill1)
-    sv += getSkillScore(pk.skill1, effSkillLv(pk.skill1, pk.s1Lv, isLvManual(pk), cardLvType(pk), 1, cat, [], awkLv(pk, 1)), cat, true);
+    sv += getSkillScore(pk.skill1, effSkillLv(pk.skill1, pk.s1Lv, isLvManual(pk), cardLvType(pk), 1, cat, [], awkLv(pk, 1), pk), cat, true);
   if (sv !== null) out.labSkillScore = Math.round(sv * 100) / 100;
   /* 훈련 재분배 */
   var trK = "train_" + (isBat ? "bat" : pitDistRole(pl)) + "_" + ct;
@@ -2671,8 +2703,8 @@ var LAB_OS_OWN_BONUS = 1;
 var LAB_OS_STEP = 3;
 var LAB_FA_MAX = 2;
 var LAB_BPC_IDX = 0;                 /* BPC 의 "1/1/4" */
-var LAB_SET_POINT = 200;
-/* ⚡ 실제 덱 점수의 셋포 상한 — 205 구간(V.5.08.00)까지. 표준 점수(LAB_SET_POINT)는 200 그대로(연구소 표 · 선수 연구소 대표 설정이 이 값으로 구워져 있다) */
+var LAB_SET_POINT = 205;
+/* ⚡ 실제 덱 점수의 셋포 상한 — 205 구간(V.5.08.00)까지. 표준 점수(LAB_SET_POINT)도 2026-12-22 부터 205 (사용자) */
 var LAB_SP_MAX = 205;
 var LAB_SLOTS = BAT_SLOTS.concat(SP_SLOTS).concat(["CP"]).concat(RP_SLOTS);
 var LAB_PRESET = {
@@ -2715,7 +2747,7 @@ function shareSkillCmp(pl, cat, pts) {
   var mn = isLvManual(pl), t = 0;
   for (var k = SHARE_FIXED_FIRST[cardLvType(pl)] ? 2 : 1; k <= 3; k++) {
     var nm = pl["skill" + k];
-    if (nm) t += getSkillScore(nm, effSkillLv(nm, pl["s" + k + "Lv"], mn, cardLvType(pl), k, cat, pts || [], awkLv(pl, k)), cat, true);
+    if (nm) t += getSkillScore(nm, effSkillLv(nm, pl["s" + k + "Lv"], mn, cardLvType(pl), k, cat, pts || [], awkLv(pl, k), pl), cat, true);
   }
   return t;
 }
@@ -2870,9 +2902,18 @@ function labPickWarn(team, slots, sl, sp, now) {
   if (same) return { same: same, text: "같은 선수가 " + same + " 에 있어요" };
   return null;
 }
+/* 205(V.5.08.00) 를 연도 반영으로 볼 때 — 해가 모두 최신 7년 안이면 좌, 아니면 타자 해(없으면 투수 해)를 품은 3개년. 둘이 2년 안이면 둘 다 품는다.
+   해가 없으면 표준(우 · 연도 비움 → 임팩트만) (2026-12-22) */
+function labStd205(batYear, pitYear) {
+  var ys = [+batYear || 0, +pitYear || 0].filter(function (y) { return y > 0; });
+  if (!ys.length) return LAB_STD_SD.s205;
+  if (ys.every(function (y) { return y >= SD_RECENT_YEAR - 6; })) return "L";
+  var hi = Math.max.apply(null, ys), y = hi - Math.min.apply(null, ys) <= 2 ? hi : ys[0];
+  return "R:" + Math.min(Math.max(1982, y - 2), SD_RECENT_YEAR - 2);
+}
 function labStdSdYear(batYear, pitYear) {
   var b = batYear ? String(batYear) : "", q = pitYear ? String(pitYear) : "";
-  return Object.assign({}, LAB_STD_SD, { s55: "R:" + q, s75: "R:" + q, s180: "R:" + b, s185: "R:" + b, s190: "R:" + q });
+  return Object.assign({}, LAB_STD_SD, { s55: "R:" + q, s75: "R:" + q, s180: "R:" + b, s185: "R:" + b, s190: "R:" + q, s205: labStd205(b, q) });
 }
 function labStdCtxYear(teamName, batYear, pitYear) {
   return { team: teamName, sd: labSdState(teamName, labStdSdYear(batYear, pitYear)), ov: {}, base: {}, off: {} };
@@ -2939,7 +2980,7 @@ var LAB_STD_SD = {
   s30: "L", s40: "L", s50: "R", s55: "R:", s60: "L", s65: "R", s70: "L", s75: "R:",
   s80: "L", s85: "L", s90: "L", s95: "R", s100: "L", s105: "R", s115: "R", s120: "L",
   s125: "L", s130: "R", s135: "R", s140: "L", s145: "R", s150: "L", s155: "L", s160: "L",
-  s165: "R", s170: "L", s175: "L", s180: "R:", s185: "R:", s190: "R:", s195: "R", s200: "L"
+  s165: "R", s170: "L", s175: "L", s180: "R:", s185: "R:", s190: "R:", s195: "R", s200: "L", s205: "R:"
 };
 var LAB_STD_FIELDS = ["sLvManual", "skill1", "s1Lv", "skill2", "s2Lv", "skill3", "s3Lv",
   "trainP", "trainA", "trainE", "trainN", "trainC", "trainS", "trainCtl", "trainVel",
@@ -3728,7 +3769,7 @@ function __setLiveWeights(w){ LIVE_WEIGHTS = w; }
 function __setScoreVer(v){ SCORE_VER = v; }
 export { withScoreVer, getPW, PIT_W_V11, SKILLS_V11, MAJOR_V11, skillTables, __setScoreVer, CATCH_LEAD_PIT, NAT_ACE_PIT, POS_TRAIN, ENHANCE, pitCatOf, pitDistRole, pitStatScore, sampleSkillScores, SKILL_DIST_CARDS, ctlMissing, applyV11, v11EditCopy, v11Saved, v11WeightsOk, V11_TABLE_VERSION, SKILLS_V11_CODE, PIT_W_V11_CODE };
 export { RANK_TIER_VERSION, RANK_TIERS_CODE, RANK_OPS, rankTierCheck, rankTiersOf, rankTierOf, rankTierColor, rankHexA, RANK_TRAIN_BAT, RANK_TRAIN_PIT, rankTrainMissing };
-export { RANK_REC_MAX, RANK_REC_RMAX, rankRecNum, rankRecOk, rankNOf, rankRecIdx, rankRecCmp, rankRecSame, rankRecDay, rankRecMake, rankRecPut };
+export { RANK_REC_MAX, RANK_REC_RMAX, rankRecNum, rankRecOk, rankNOf, rankRecIdx, rankRecCmp, rankRecSame, rankRecDay, rankRecMake, rankRecPut, rankRecWdl, rankRecGames };
 export { BPC, RP_ALL, BN_ALL, BENCH_RP_TOTAL, BP_W_INFO, bpcAt, bpcN, rpSlotsOf, bnSlotsOf, bpcReady, bpcListOf, rpNReady, winTacOk, chaseTacOk, bpcFor };
 export { RP_TAC_STAT, rpTacStat };
 export { bestBatOrder };
@@ -3746,7 +3787,7 @@ export { LEADER_TABLE, LEADER_STEPS, LEADER_SELF_BONUS, LEADER_MAX_LV, LEADER_RE
 /* ── 🧑‍🔬 선수 연구소 — 카드 한 장의 상황별 점수 (2026-11-30 사용자) ───────────────
    사용자: "키운 정도 4단계(보통 = 상위 30%) · 투몰 · 타몰은 빼고 점수는 라인업에 나오는 점수 기준 — in100 덱들이 선호하고 TOTAL 이
    더 높아지는 셋포를 찍었다는 전제 · 발사각도 넣고 · 같은 선수 여러 카드 다 · 일반 = 상위 10%".
-   덱 연구소 표준 점수와 같은 길(강화 · 각성 · 잠재력 최고 · 세트덱 200 · 구간 = LAB_STD_SD(in100 다수결) · 타순 효과 · 타순 구간 뺌)
+   덱 연구소 표준 점수와 같은 길(강화 · 각성 · 잠재력 최고 · 세트덱 205 · 구간 = LAB_STD_SD(in100 다수결) · 타순 효과 · 타순 구간 뺌)
    에 발사각 보너스만 넣는다. 키운 정도 0.1% = 고점판독기(labStdPl), 나머지 = 덱 연구소 티어와 같은 분포의 그 분위(labPl).
    팀 '' = 팀 무관 — 카드마다 자기 구단 덱에 넣었을 때(타팀 −3 없음, 팀을 비우면 isOtherTeam 이 모두 타팀으로 보므로 카드 구단을 쓴다).
    팀을 주면 그 덱 기준(타팀 시그 · 임팩 = FA, 국대 = WC, 골글은 늘 선택 팀). 연도 = 그 해 연도 구간(임팩트는 어느 연도든) */
@@ -3853,7 +3894,7 @@ function plabParts(row, top, ctx) {
     var mn = isLvManual(pl), pts = (b.sdB && b.sdB.ptSkills) || [];
     for (var k = 1; k <= 3; k++) {
       var nm = pl["skill" + k]; if (!nm) continue;
-      var lv = effSkillLv(nm, pl["s" + k + "Lv"], mn, cardLvType(pl), k, cat, pts, awkLv(pl, k));
+      var lv = effSkillLv(nm, pl["s" + k + "Lv"], mn, cardLvType(pl), k, cat, pts, awkLv(pl, k), pl);
       skills.push({ name: nm, lv: lv, pts: r2(getSkillScore(nm, lv, cat)) });
     }
   }
@@ -3905,7 +3946,7 @@ function rcDeckSnapshot(players, lm, sdState) {
     var mn = isLvManual(p), pts = (sdB && sdB.ptSkills) || [], out = [];
     [[lu.skill1, lu.s1Lv, 1], [lu.skill2, lu.s2Lv, 2], [lu.skill3, lu.s3Lv, 3]].forEach(function (x) {
       if (!x[0]) return;
-      var lv = effSkillLv(x[0], x[1], mn, cardLvType(p), x[2], cat, pts, awkLv(p, x[2]));
+      var lv = effSkillLv(x[0], x[1], mn, cardLvType(p), x[2], cat, pts, awkLv(p, x[2]), p);
       if (lv > 0) out.push([skillTableName(x[0], cat), lv]);   /* 레벨 0 = 효과 없음 — 엔진에 보내지 않는다(12-06 실제 덱 점검: 타자 678 · 투수 1,236칸) · 이름은 사이트 점수 계산과 같은 이름으로(옛 이름 · 띄어쓰기 — 언터처블 → 언터쳐블 등, 12-07) */
     });
     return out;
@@ -3942,4 +3983,4 @@ function rcDeckSnapshot(players, lm, sdState) {
 }
 export { SHARE_CT, shareCardName, CARD_STARS, rcDeckSnapshot };
 export { DH_SKILL, dhSkillName, dhPl, pickDhSkill, skillDistHave };
-export { SD_RECENT_YEAR, sdRangeStarts, LAB_SP_MAX, enhOptsOf, GG_AWK_EXT, AWK_SKILL_BONUS, awkLv, ENHANCE_LEVELS };
+export { manualSkillLv, cardBaseLv, labStd205, SD_RECENT_YEAR, sdRangeStarts, LAB_SP_MAX, enhOptsOf, GG_AWK_EXT, AWK_SKILL_BONUS, awkLv, ENHANCE_LEVELS };
