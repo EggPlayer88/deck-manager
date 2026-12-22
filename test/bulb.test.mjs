@@ -44,7 +44,7 @@ const whole = (d, slot, q, sd0) => { const sd = Object.assign({}, sd0 || d.sd), 
 console.log('[1. 나올 수 있는 메이저]');
 {
   const n = (cat, o, c) => Object.keys(bulb.poolOf(cat, Object.assign({ hand: '우', cardType: '골든글러브' }, o || {}), c));
-  ok('타자 45 · 포수 46(포수리드) · 선발 40 · 중계 38 · 마무리 38 (게임 스킬도감 + 백투백 홈런)', [n('타자').length, n('타자', null, true).length, n('선발').length, n('중계').length, n('마무리').length].join() === '45,46,40,38,38',
+  ok('타자 45 · 포수 46(포수리드) · 선발 40 · 중계 39 · 마무리 39 (게임 스킬도감 + 백투백 홈런 + 연결 고리)', [n('타자').length, n('타자', null, true).length, n('선발').length, n('중계').length, n('마무리').length].join() === '45,46,40,39,39',
     [n('타자').length, n('타자', null, true).length, n('선발').length, n('중계').length, n('마무리').length]);
   ok('포수리드는 포수만', n('타자', null, true).includes('포수리드') && !n('타자').includes('포수리드'));
   ok('원투펀치는 선발만', n('선발').includes('원투펀치') && !n('중계').includes('원투펀치') && !n('마무리').includes('원투펀치'));
@@ -84,7 +84,7 @@ console.log('\n[4. 결과와 기댓값 = 덱을 통째로 다시 센 값]');
   const d = deck({ '1B': bat('1B', ['정밀타격', '저니맨', '빠른발'], { launchAngle: 16, power: 96 }), LF: bat('LF', ['핵타선(타순O)', '정밀타격', '저니맨']), SP3: pit('SP3', '선발', weak, { change: 91 }), RP3: pit('RP3', '중계', weak), CP: pit('CP', '마무리', weak) });
   const before = JSON.stringify([d.P, d.sd]), X = ctx(d), t0 = whole(d);
   ok('TOTAL = 라인업과 같은 계산', near(X.total, t0, 1e-9), [X.total, t0]);
-  for (const [slot, k, n] of [['1B', 3, 42], ['LF', 1, 42], ['SP3', 3, 37], ['RP3', 3, 35], ['CP', 3, 35], ['SP5', 1, 37]]) {
+  for (const [slot, k, n] of [['1B', 3, 42], ['LF', 1, 42], ['SP3', 3, 37], ['RP3', 3, 36], ['CP', 3, 36], ['SP5', 1, 37]]) {
     const op = bulb.outcomes(X, slot, k); let worst = 0, sum = 0;
     op.list.forEach((x) => { const q = Object.assign({}, d.P[slot], { ['skill' + k]: x.put }); const t = whole(d, slot, q) - t0; sum += t; worst = Math.max(worst, Math.abs(t - x.d)); });
     ok(slot + ' ' + k + '옵션 — ' + n + '가지 모두 덱 전체 계산과 같다 · 기댓값도', op.n === n && worst <= 0.02 && near(op.ev, sum / op.n), [op.n, worst, op.ev, sum / op.n]);
