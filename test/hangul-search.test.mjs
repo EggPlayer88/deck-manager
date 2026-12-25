@@ -44,7 +44,7 @@ ok('정밀탁 ↛ 정밀타선 (다음 글자 첫소리가 ㄱ 아님)', hit('�
 
 console.log('[5. 화면에 붙었나 — 소스]');
 const dm = read('src/deck-manager.jsx'), st = read('src/skill-table.jsx'), sp = read('src/skill-preview.jsx');
-ok('스킬 고르기 창이 hangulIndex 로 거름', /function SkillPicker[\s\S]{0,2500}hangulIndex\(/.test(dm));
+ok('스킬 고르기 창이 hangulIndex 로 거름', /findSkills\(/.test(read('src/skill-picker.jsx')) && /function findSkills[\s\S]{0,400}hangulIndex\(/.test(read('src/skill-pick.js')));
 ok('스킬점수표가 hangulIndex 로 거름', /hangulIndex\(x\.r\.k, qq\)/.test(st));
 ok('비공개 스킬표가 hangulIndex 로 거름', /hangulIndex\(x\.r\.k, qq\)/.test(sp));
 ok('선수 도감 검색도 겹자음을 풂', /splitJamo\(String\(q \|\| ""\)\.trim\(\)\.toLowerCase\(\)\)/.test(dm));
